@@ -22,6 +22,15 @@ export function syncWindow(root) {
   const canvas = el("canvas", { class: "sync-stage", "aria-hidden": "true" });
   const headline = el("div", { class: "sync-head" });
   const sub = el("div", { class: "sync-sub" });
+  const stats = el("div", { class: "sync-sub sync-stats" });
+  let lastMove = 0;
+  const mb = (b) => b >= 1073741824 ? `${(b / 1073741824).toFixed(2)} GB` : `${Math.round(b / 1048576)} MB`;
+  // a sync that stops moving: say what usually causes it
+  setInterval(() => {
+    if (phase === "moving" && lastMove && Date.now() - lastMove > 20000) {
+      stats.textContent = "Waiting for the phone… keep Kororythm open on it, or update the phone app (2.3.2 keeps syncing with the screen locked).";
+    }
+  }, 2000);
   const codeBox = el("div", { class: "sync-code" });
   const devBox = el("div", { class: "sync-devs" });
   const cableBox = el("div", { class: "sync-cable" });
@@ -29,7 +38,7 @@ export function syncWindow(root) {
 
   root.append(titleBar("SYNC"),
     el("div", { class: "body sync-body" },
-      el("div", { class: "lcd sync-screen" }, canvas, el("div", { class: "sync-caption" }, headline, sub)),
+      el("div", { class: "lcd sync-screen" }, canvas, el("div", { class: "sync-caption" }, headline, sub, stats)),
       codeBox,
       cableBox,
       el("div", { class: "sync-cols" },
@@ -116,7 +125,8 @@ export function syncWindow(root) {
       case "paired": device = e.device; setPhase("talking"); headline.textContent = `Paired with ${e.device}`; sub.textContent = "Syncing starts on the phone."; break;
       case "start": device = e.device; setPhase("talking"); headline.textContent = `${e.device} is here`; sub.textContent = "Comparing libraries…"; break;
       case "plan":
-        total = e.total || 0; totalBytes = e.totalBytes || 0; done = 0; bytes = 0;
+        total = e.total || 0; totalBytes = e.totalBytes || 0; done = 0; bytes = 0; lastMove = Date.now();
+        stats.textContent = e.link ? `via ${e.link}` : "";
         setPhase(total ? "moving" : "done");
         headline.textContent = total ? `Syncing with ${e.device}` : "Already in sync";
         sub.textContent = e.message; break;
@@ -125,8 +135,11 @@ export function syncWindow(root) {
         headline.textContent = e.title || "Syncing";
         sub.textContent = `${e.dir === "toPc" ? "From" : "To"} ${e.device}${e.artist ? " · " + e.artist : ""}`; break;
       case "progress":
-        done = e.done; total = e.total; bytes = e.bytes; totalBytes = e.totalBytes; break;
+        done = e.done; total = e.total; bytes = e.bytes; totalBytes = e.totalBytes; lastMove = Date.now();
+        stats.textContent = [`${done} / ${total} songs`, `${mb(bytes)} of ${mb(totalBytes)}`, e.speed ? `${(e.speed / 1048576).toFixed(1)} MB/s` : "", e.link ? `via ${e.link}` : ""].filter(Boolean).join(" · ");
+        break;
       case "done":
+        lastMove = 0;
         setPhase("done"); doneAt = performance.now();
         headline.textContent = "All synced"; sub.textContent = e.message; break;
     }

@@ -23,6 +23,7 @@ const TOPICS = [
 const WHATS_NEW = {
   version: "2.3",
   items: [
+    ["Faster sync (2.3.2)", "Three songs move at a time, the phone keeps syncing with its screen locked, and it picks the fastest link to this PC by itself (USB tethering, then the USB cable, then Wi-Fi). The Sync window shows the speed and the link.", "OPEN SYNC", open("sync")],
     ["This Help window", "Press F1 anywhere (or the parrot menu ▸ Help) to see where everything is, with buttons that take you there. It opens by itself after each update.", "HOW TO", null],
     ["DJ window", "Transitions, tempo with key lock, effect pads, hot cues and BPM analysis — the Android DJ deck on Windows.", "OPEN DJ", open("dj")],
     ["Lyrics", "Synced lyrics that light up as they're sung, LRCLIB search, and saving them into your files.", "OPEN LYRICS", open("lyrics")],

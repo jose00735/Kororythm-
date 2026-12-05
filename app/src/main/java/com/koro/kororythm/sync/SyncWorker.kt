@@ -31,11 +31,15 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val store = SyncStore(applicationContext)
         val fp = inputData.getString(K_PC)
         val pcs = store.pcs()
-        val pc = if (fp != null) pcs.firstOrNull { it.fp == fp } else {
-            // auto-sync: a paired PC answering on this network (its address may have changed)
-            val near = runCatching { SyncClient.discover() }.getOrDefault(emptyList())
-            near.firstNotNullOfOrNull { h -> pcs.firstOrNull { it.fp == h.fp }?.copy(host = h.host, port = h.port) }
-        } ?: return Result.success()
+        // Look again first: the PC may be reachable over a faster link now (USB tethering or the
+        // USB cable beat Wi-Fi), or at a new address.
+        val near = runCatching { SyncClient.discover() }.getOrDefault(emptyList())
+        val best = { p: PairedPc -> near.firstOrNull { it.fp == p.fp } }
+        var link: Link? = null
+        val pc = (if (fp != null) pcs.firstOrNull { it.fp == fp } else pcs.firstOrNull { best(it) != null })
+            ?.let { p -> best(p)?.let { h -> link = h.link; p.copy(host = h.host, port = h.port) } ?: p }
+            ?: return Result.success()
+        if (fp == null && link == null) return Result.success() // auto-sync: the PC isn't around
         runCatching { setForeground(foreground(pc.name, 0)) }
         val failed = kotlinx.coroutines.coroutineScope {
             val job = launch {
@@ -46,7 +50,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 }
             }
             try {
-                SyncEngine(applicationContext, store).run(pc)
+                SyncEngine(applicationContext, store).run(pc, link ?: Link.of(pc.host))
                 false
             } catch (e: Exception) {
                 true

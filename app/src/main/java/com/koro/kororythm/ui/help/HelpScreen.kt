@@ -54,6 +54,10 @@ object HelpNav {
 }
 
 val WHATS_NEW = listOf(
+    HelpTopic("Faster sync", "LIBRARY ▸ ⇅", listOf(
+        "Three songs move at a time, and syncing goes on with the screen locked.",
+        "It picks the fastest link to the PC by itself: USB tethering, then the USB cable, then Wi-Fi. The speed and the link show while it works.",
+    ), HelpGo.SYNC, "OPEN SYNC"),
     HelpTopic("Remote for your PC", "LIBRARY ▸ ⇅ ▸ REMOTE (next to a paired PC)",
         listOf("Control the music playing on the PC from the phone: cover, seek, play/pause, skip, volume, its queue, search and playlists."), HelpGo.SYNC, "OPEN SYNC"),
     HelpTopic("Help is here", "Tap the parrot (top-left) or STYLE ▸ HELP",

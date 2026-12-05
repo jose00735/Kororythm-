@@ -127,12 +127,11 @@ fun SyncScreen(onClose: () -> Unit, onRemote: (PairedPc) -> Unit = {}) {
             Section("YOUR PCs")
             if (pcs.isEmpty()) NeonText("None paired yet. Open Kororythm on the PC ▸ menu ▸ Sync with phone ▸ PAIR A PHONE.", size = 11.sp, color = Neon.Dim, glow = null, maxLines = 3)
             pcs.forEach { pc ->
-                val here = found.any { it.fp == pc.fp }
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).neonBorder(Neon.Cyan, 8.dp, 0.5f).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         NeonText(pc.name, size = 13.sp, weight = FontWeight.Bold)
                         NeonText(
-                            (if (here) "Here · " else "Not seen · ") + (if (pc.lastSync > 0) "synced ${ago(pc.lastSync)}" else "never synced") + " · key ${pc.key}",
+                            (found.firstOrNull { it.fp == pc.fp }?.let { "Here over ${it.link.label} · " } ?: "Not seen · ") + (if (pc.lastSync > 0) "synced ${ago(pc.lastSync)}" else "never synced") + " · key ${pc.key}",
                             size = 10.sp, color = Neon.Dim, glow = null,
                         )
                     }
@@ -153,7 +152,7 @@ fun SyncScreen(onClose: () -> Unit, onRemote: (PairedPc) -> Unit = {}) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).neonBorder(Neon.Dim, 8.dp, 0.5f).clickable { pairing = h }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             NeonText(h.name, size = 13.sp, weight = FontWeight.Bold)
-                            NeonText("${h.host} · key ${(h.fp.take(4) + " " + h.fp.drop(4).take(4)).uppercase()}", size = 10.sp, color = Neon.Dim, glow = null)
+                            NeonText("${h.link.label} · ${h.host} · key ${(h.fp.take(4) + " " + h.fp.drop(4).take(4)).uppercase()}", size = 10.sp, color = Neon.Dim, glow = null)
                         }
                         NeonButton("PAIR", { pairing = h }, accent = Neon.Orange)
                     }
@@ -278,7 +277,12 @@ private fun Caption(ui: SyncUi, searching: Boolean, none: Boolean) {
         SyncPhase.IDLE -> (if (searching) "Looking for your PC…" else if (none) "Pair with your PC" else "Ready") to
             "Same Wi-Fi, USB tethering or a USB cable"
         SyncPhase.COMPARING -> "Talking to ${ui.pc}" to ui.message
-        SyncPhase.MOVING -> (ui.current ?: "Syncing") to "${ui.done} / ${ui.total} · ${gb(ui.bytes)} of ${gb(ui.totalBytes)}"
+        SyncPhase.MOVING -> (ui.current ?: "Syncing") to buildString {
+            append("${ui.done} / ${ui.total} · ${gb(ui.bytes)} of ${gb(ui.totalBytes)}")
+            val secs = (System.currentTimeMillis() - ui.startedAt) / 1000.0
+            if (ui.startedAt > 0 && secs > 2) append(" · %.1f MB/s".format(ui.bytes / 1048576.0 / secs))
+            ui.link?.let { append(" · $it") }
+        }
         SyncPhase.DONE -> "All synced" to ui.message
         SyncPhase.ERROR -> "Sync stopped" to ui.message
     }

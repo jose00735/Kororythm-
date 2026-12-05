@@ -10,6 +10,8 @@ import com.koro.kororythm.library.TrackEntity
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withPermit
 import java.io.File
 
 enum class SyncPhase { IDLE, COMPARING, MOVING, DONE, ERROR }
@@ -28,6 +30,10 @@ data class SyncUi(
     val toPc: Int = 0,
     val skipped: Int = 0,
     val at: Long = System.currentTimeMillis(),
+    /** How the phone reaches the PC (USB tethering, USB cable, Wi-Fi). */
+    val link: String? = null,
+    /** When the transfers started (for the speed). */
+    val startedAt: Long = 0,
 )
 
 /** A song on its way (one flying cover in the animation). */
@@ -37,6 +43,29 @@ data class Flight(val toPhone: Boolean, val title: String, val art: ByteArray?, 
 object SyncBus {
     val ui = MutableStateFlow(SyncUi())
     val flights = MutableSharedFlow<Flight>(extraBufferCapacity = 32)
+}
+
+private const val PARALLEL = 3
+
+/**
+ * Keeps the CPU and Wi-Fi at full speed while a sync runs, so locking the screen doesn't
+ * stall it (Wi-Fi power saving otherwise slows a locked phone to a crawl).
+ */
+private class KeepAwake(context: Context) : AutoCloseable {
+    private val cpu = (context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
+        .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "kororythm:sync").apply { setReferenceCounted(false); acquire(6 * 60 * 60 * 1000L) }
+    @Suppress("DEPRECATION")
+    private val wifi = runCatching {
+        (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager).createWifiLock(
+            if (android.os.Build.VERSION.SDK_INT >= 29) android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY else android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF,
+            "kororythm:sync",
+        ).apply { setReferenceCounted(false); acquire() }
+    }.getOrNull()
+
+    override fun close() {
+        runCatching { if (cpu.isHeld) cpu.release() }
+        runCatching { wifi?.takeIf { it.isHeld }?.release() }
+    }
 }
 
 /** Runs one sync with a paired PC. */
@@ -72,9 +101,11 @@ class SyncEngine(private val context: Context, private val store: SyncStore = Sy
     /** Free space on the phone's shared storage. */
     private fun free(): Long = runCatching { StatFs(Environment.getExternalStorageDirectory().path).availableBytes }.getOrDefault(0)
 
-    suspend fun run(pc: PairedPc) {
+    suspend fun run(pc: PairedPc, link: Link = Link.of(pc.host)) = KeepAwake(context).use { runAwake(pc, link) }
+
+    private suspend fun runAwake(pc: PairedPc, link: Link) {
         val prefs = store.prefs()
-        ui { SyncUi(SyncPhase.COMPARING, pc.name, "Comparing libraries…") }
+        ui { SyncUi(SyncPhase.COMPARING, pc.name, "Comparing libraries…", link = link.label) }
         val client = SyncClient(pc.host, pc.port, pc.fp, pc.token)
         try {
             val (tracks, manifest) = manifest { i, n -> ui { it.copy(message = "Reading your songs… $i / $n") } }
@@ -89,39 +120,48 @@ class SyncEngine(private val context: Context, private val store: SyncStore = Sy
             )
             val total = plan.toPhone.size + plan.toPc.size
             ui {
-                it.copy(phase = if (total > 0) SyncPhase.MOVING else SyncPhase.COMPARING, total = total, totalBytes = plan.bytes,
+                it.copy(phase = if (total > 0) SyncPhase.MOVING else SyncPhase.COMPARING, total = total, totalBytes = plan.bytes, startedAt = System.currentTimeMillis(),
                     toPhone = plan.toPhone.size, toPc = plan.toPc.size, skipped = plan.skipped,
                     message = "${plan.toPhone.size} to the phone · ${plan.toPc.size} to the PC")
             }
             val work = File(context.cacheDir, "sync").apply { mkdirs() }
-            var done = 0
-            val got = HashMap<String, Long>() // fp → new track id
-
-            for (t in plan.toPhone) {
-                ui { it.copy(current = t.title) }
-                SyncBus.flights.tryEmit(Flight(true, t.title, t.artId?.let { client.art(it) }))
-                val part = File(work, t.fp + ".part")
-                client.download(plan.session, t.fp, part) { n -> ui { it.copy(bytes = it.bytes + n) } }
-                val ext = t.name.substringAfterLast('.', "flac").lowercase()
-                val mime = if (ext == "mp3") "audio/mpeg" else if (ext == "flac") "audio/flac" else "audio/*"
-                val uri = MusicStore.save(context, part, t.name, mime, "Music/Kororythm/Sync/" + t.folder)
-                if (uri != null) {
-                    val track = Scanner(context, dao).addOne(uri, t.name, part.length())
-                    // Remember the PC's fingerprint (a 16-bit copy hashes differently but is the same song).
-                    track?.let { dao.setSyncFp(it.id, t.fp); got[t.fp] = it.id }
+            val got = java.util.concurrent.ConcurrentHashMap<String, Long>() // fp → new track id
+            val done = java.util.concurrent.atomic.AtomicInteger()
+            // Three files at a time: keeps the link busy while each one starts, ends and is filed.
+            val lanes = kotlinx.coroutines.sync.Semaphore(PARALLEL)
+            kotlinx.coroutines.coroutineScope {
+                for (t in plan.toPhone) launch(kotlinx.coroutines.Dispatchers.IO) {
+                    lanes.withPermit {
+                        ui { it.copy(current = t.title) }
+                        SyncBus.flights.tryEmit(Flight(true, t.title, t.artId?.let { client.art(it) }))
+                        val part = File(work, t.fp + ".part")
+                        client.download(plan.session, t.fp, part) { n -> ui { it.copy(bytes = it.bytes + n) } }
+                        val ext = t.name.substringAfterLast('.', "flac").lowercase()
+                        val mime = if (ext == "mp3") "audio/mpeg" else if (ext == "flac") "audio/flac" else "audio/*"
+                        val uri = MusicStore.save(context, part, t.name, mime, "Music/Kororythm/Sync/" + t.folder)
+                        if (uri != null) {
+                            val track = Scanner(context, dao).addOne(uri, t.name, part.length())
+                            // Remember the PC's fingerprint (a 16-bit copy hashes differently but is the same song).
+                            track?.let { dao.setSyncFp(it.id, t.fp); got[t.fp] = it.id }
+                        }
+                        part.delete()
+                        val d = done.incrementAndGet()
+                        ui { it.copy(done = d) }
+                    }
                 }
-                part.delete()
-                done++
-                ui { it.copy(done = done) }
-            }
-            for (t in plan.toPc) {
-                val local = byFp[t.fp] ?: continue
-                ui { it.copy(current = t.title) }
-                SyncBus.flights.tryEmit(Flight(false, t.title, local.artPath?.let { p -> runCatching { File(p).readBytes() }.getOrNull() }))
-                val uri = android.net.Uri.parse(local.uri)
-                client.upload(plan.session, t.fp, t.size, { context.contentResolver.openInputStream(uri)!! }) { n -> ui { it.copy(bytes = it.bytes + n) } }
-                done++
-                ui { it.copy(done = done) }
+                for (t in plan.toPc) {
+                    val local = byFp[t.fp] ?: continue
+                    launch(kotlinx.coroutines.Dispatchers.IO) {
+                        lanes.withPermit {
+                            ui { it.copy(current = t.title) }
+                            SyncBus.flights.tryEmit(Flight(false, t.title, local.artPath?.let { p -> runCatching { File(p).readBytes() }.getOrNull() }))
+                            val uri = android.net.Uri.parse(local.uri)
+                            client.upload(plan.session, t.fp, t.size, { context.contentResolver.openInputStream(uri)!! }) { n -> ui { it.copy(bytes = it.bytes + n) } }
+                            val d = done.incrementAndGet()
+                            ui { it.copy(done = d) }
+                        }
+                    }
+                }
             }
 
             // Playlists the PC sent: same name → replaced, otherwise created. They keep the PC's edit time.

@@ -20,8 +20,47 @@ object SyncProtocol {
     }
 }
 
+/** How the phone reaches a PC, fastest first. */
+enum class Link(val label: String) {
+    USB_TETHER("USB tethering"), USB_ADB("USB cable"), ETHERNET("Ethernet"), WIFI("Wi-Fi");
+
+    companion object {
+        /** Which of the phone's networks holds [pcIp]: rndis/ncm/usb = USB tethering, wlan = Wi-Fi. */
+        fun of(pcIp: String): Link {
+            if (pcIp == "127.0.0.1") return USB_ADB
+            val addr = runCatching { java.net.InetAddress.getByName(pcIp) }.getOrNull() ?: return WIFI
+            for (nif in java.net.NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()) {
+                for (ia in nif.interfaceAddresses) {
+                    if (sameSubnet(ia.address, addr, ia.networkPrefixLength.toInt())) {
+                        val n = nif.name.lowercase()
+                        return when {
+                            n.startsWith("rndis") || n.startsWith("ncm") || n.startsWith("usb") -> USB_TETHER
+                            n.startsWith("eth") -> ETHERNET
+                            else -> WIFI
+                        }
+                    }
+                }
+            }
+            return if (pcIp.startsWith("192.168.42.")) USB_TETHER else WIFI // Android's usual tethering subnet
+        }
+
+        private fun sameSubnet(a: java.net.InetAddress, b: java.net.InetAddress, prefix: Int): Boolean {
+            val x = a.address; val y = b.address
+            if (x.size != y.size || prefix <= 0) return false
+            var bits = prefix
+            for (i in x.indices) {
+                if (bits <= 0) return true
+                val mask = if (bits >= 8) 0xff else (0xff shl (8 - bits)) and 0xff
+                if ((x[i].toInt() and mask) != (y[i].toInt() and mask)) return false
+                bits -= 8
+            }
+            return true
+        }
+    }
+}
+
 /** A PC found on the network (or typed in). */
-data class PcHello(val name: String, val host: String, val port: Int, val fp: String) {
+data class PcHello(val name: String, val host: String, val port: Int, val fp: String, val link: Link = Link.WIFI) {
     companion object {
         fun parse(j: JSONObject, host: String) = PcHello(j.optString("name", host), host, j.optInt("port", SyncProtocol.PORT), j.getString("fp"))
     }

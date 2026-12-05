@@ -22,7 +22,7 @@ import (
 )
 
 // Version is shown in the About box and the installer.
-var Version = "2.3.1"
+var Version = "2.3.2"
 
 // Windows of the Classic layout, with their default places.
 var Windows = map[string]winmgr.State{

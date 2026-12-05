@@ -39,6 +39,9 @@ type Event struct {
 	Bytes      int64  `json:"bytes,omitempty"`
 	TotalBytes int64  `json:"totalBytes,omitempty"`
 	Message    string `json:"message,omitempty"`
+	// Speed in bytes per second since the transfers started; Link is how the phone is connected.
+	Speed int64  `json:"speed,omitempty"`
+	Link  string `json:"link,omitempty"`
 }
 
 // Config wires the server to the app.
@@ -75,6 +78,7 @@ type Server struct {
 	busy     string // device syncing now
 	seen     time.Time
 	remoteAt map[string]time.Time
+	placeMu  sync.Mutex // parallel uploads must not pick the same file name
 }
 
 type session struct {
@@ -89,6 +93,8 @@ type session struct {
 	files    int
 	created  time.Time
 	lastNote time.Time
+	moveAt   time.Time // first byte moved
+	link     string
 	// the phone's playlists as it sent them, merged into the PC's at finish
 	phoneLists []ManifestPlaylist
 }
@@ -367,7 +373,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request, d *Device) {
 	plan := ComputePlan(pc, s.pcPlaylists(byID), req)
 	plan.Session = randHex(16)
 	plan.PCName = s.cfg.Name
-	ss := &session{dev: d, plan: plan, phoneLists: req.Playlists, toPhone: map[string]Transfer{}, toPC: map[string]Transfer{}, sent: map[string]bool{}, created: time.Now()}
+	ss := &session{dev: d, plan: plan, link: linkOf(r), phoneLists: req.Playlists, toPhone: map[string]Transfer{}, toPC: map[string]Transfer{}, sent: map[string]bool{}, created: time.Now()}
 	for _, t := range plan.ToPhone {
 		ss.toPhone[t.FP] = t
 		ss.total += t.Size
@@ -381,7 +387,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request, d *Device) {
 	s.mu.Lock()
 	s.sess[plan.Session] = ss
 	s.mu.Unlock()
-	s.note(Event{Kind: "plan", Device: d.Name, Total: ss.files, TotalBytes: ss.total,
+	s.note(Event{Kind: "plan", Device: d.Name, Total: ss.files, TotalBytes: ss.total, Link: ss.link,
 		Message: fmt.Sprintf("%d to the phone · %d to the PC", len(plan.ToPhone), len(plan.ToPC))})
 	writeJSON(w, plan)
 }
@@ -400,6 +406,9 @@ func (s *Server) progress(ss *session, n int64, t Transfer, dir string) {
 	s.mu.Lock()
 	ss.bytes += n
 	now := time.Now()
+	if ss.moveAt.IsZero() {
+		ss.moveAt = now
+	}
 	s.seen = now
 	send := now.Sub(ss.lastNote) > 200*time.Millisecond
 	if send {
@@ -407,7 +416,10 @@ func (s *Server) progress(ss *session, n int64, t Transfer, dir string) {
 	}
 	done := len(ss.sent) + ss.received
 	e := Event{Kind: "progress", Device: ss.dev.Name, Dir: dir, Title: t.Title, Artist: t.Artist, ArtID: t.ArtID,
-		Done: done, Total: ss.files, Bytes: ss.bytes, TotalBytes: ss.total}
+		Done: done, Total: ss.files, Bytes: ss.bytes, TotalBytes: ss.total, Link: ss.link}
+	if el := now.Sub(ss.moveAt).Seconds(); el > 1 {
+		e.Speed = int64(float64(ss.bytes) / el)
+	}
 	s.mu.Unlock()
 	if send {
 		s.note(e)
@@ -537,7 +549,7 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request, d *Device) {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	_, err = io.Copy(f, &counterR{io.LimitReader(r.Body, t.Size-off+1), func(n int64) { s.progress(ss, n, t, "toPc") }})
+	_, err = io.CopyBuffer(f, &counterR{io.LimitReader(r.Body, t.Size-off+1), func(n int64) { s.progress(ss, n, t, "toPc") }}, make([]byte, 1<<20))
 	f.Close()
 	if err != nil {
 		fail(w, http.StatusBadRequest, "upload cut off")
@@ -554,10 +566,12 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request, d *Device) {
 		fail(w, http.StatusUnprocessableEntity, "file arrived damaged; it will be sent again")
 		return
 	}
+	s.placeMu.Lock()
 	dst, err := s.place(t)
 	if err == nil {
-		err = os.Rename(part, dst)
+		err = moveFile(part, dst)
 	}
+	s.placeMu.Unlock()
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
@@ -570,6 +584,64 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request, d *Device) {
 	s.mu.Unlock()
 	s.note(Event{Kind: "received", Device: d.Name, Dir: "toPc", Title: t.Title, Artist: t.Artist})
 	writeJSON(w, map[string]int64{"offset": st.Size()})
+}
+
+// moveFile renames, or copies when the music folder is on another drive than %APPDATA%.
+func moveFile(src, dst string) error {
+	if err := os.Rename(src, dst); err == nil {
+		return nil
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	out, err := os.Create(dst)
+	if err != nil {
+		in.Close()
+		return err
+	}
+	_, err = io.CopyBuffer(out, in, make([]byte, 1<<20))
+	in.Close()
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(dst)
+		return err
+	}
+	return os.Remove(src)
+}
+
+// linkOf names how the phone reached us: the USB cable (adb reverse arrives on loopback),
+// USB tethering (Android's 192.168.42.x network, or a NDIS/USB adapter) or the network.
+func linkOf(r *http.Request) string {
+	host, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return "USB cable"
+	}
+	if strings.HasPrefix(host, "192.168.42.") {
+		return "USB tethering"
+	}
+	if la, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
+		if lh, _, err := net.SplitHostPort(la.String()); err == nil {
+			ifs, _ := net.Interfaces()
+			for _, i := range ifs {
+				addrs, _ := i.Addrs()
+				for _, a := range addrs {
+					if n, ok := a.(*net.IPNet); ok && n.IP.String() == lh {
+						nm := strings.ToLower(i.Name)
+						if strings.Contains(nm, "ndis") || strings.Contains(nm, "usb") {
+							return "USB tethering"
+						}
+						if strings.Contains(nm, "wi-fi") || strings.Contains(nm, "wifi") || strings.Contains(nm, "wlan") || strings.Contains(nm, "wireless") {
+							return "Wi-Fi"
+						}
+					}
+				}
+			}
+		}
+	}
+	return "network"
 }
 
 type counterR struct {

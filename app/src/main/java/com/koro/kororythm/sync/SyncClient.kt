@@ -29,6 +29,8 @@ class SyncException(message: String, val status: Int = 0) : IOException(message)
  */
 class SyncClient(val host: String, val port: Int, private val pin: String?, private val token: String? = null) {
 
+    var connectTimeoutMs = 5_000
+
     /** The certificate fingerprint the server actually showed (set after the first request). */
     @Volatile var seenFp: String? = null
         private set
@@ -50,7 +52,7 @@ class SyncClient(val host: String, val port: Int, private val pin: String?, priv
         c.sslSocketFactory = ssl.socketFactory
         c.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true } // pinned above instead
         c.requestMethod = method
-        c.connectTimeout = 5_000
+        c.connectTimeout = connectTimeoutMs
         c.readTimeout = 60_000
         token?.let { c.setRequestProperty("Authorization", "Bearer $it") }
         return c
@@ -146,7 +148,7 @@ class SyncClient(val host: String, val port: Int, private val pin: String?, priv
         if (have > 0) c.setRequestProperty("Range", "bytes=$have-")
         check(c)
         val append = have > 0 && c.responseCode == 206
-        java.io.FileOutputStream(dest, append).use { out -> copy(c.inputStream, out, progress) }
+        java.io.FileOutputStream(dest, append).buffered(256 * 1024).use { out -> copy(c.inputStream, out, progress) }
     }
 
     /** Uploads a song, resuming where the PC's copy stopped. */
@@ -158,7 +160,7 @@ class SyncClient(val host: String, val port: Int, private val pin: String?, priv
         c.setFixedLengthStreamingMode(size - offset)
         c.setRequestProperty("Content-Type", "application/octet-stream")
         c.readTimeout = 120_000
-        source().use { ins ->
+        source().buffered(256 * 1024).use { ins ->
             var skip = offset
             while (skip > 0) { val n = ins.skip(skip); if (n <= 0) throw SyncException("Couldn't resume the upload"); skip -= n }
             c.outputStream.use { out -> copy(ins, out, progress) }
@@ -180,7 +182,7 @@ class SyncClient(val host: String, val port: Int, private val pin: String?, priv
     }
 
     private fun copy(ins: InputStream, out: java.io.OutputStream, progress: (Long) -> Unit) {
-        val buf = ByteArray(64 * 1024)
+        val buf = ByteArray(256 * 1024)
         while (true) {
             val n = ins.read(buf)
             if (n < 0) break
@@ -195,7 +197,8 @@ class SyncClient(val host: String, val port: Int, private val pin: String?, priv
          * tries 127.0.0.1, which reaches the PC when it set up `adb reverse` over a cable.
          */
         suspend fun discover(timeoutMs: Int = 1500): List<PcHello> = withContext(Dispatchers.IO) {
-            val found = LinkedHashMap<String, PcHello>()
+            // every answer, so the fastest link to each PC can be picked
+            val answers = ArrayList<PcHello>()
             runCatching {
                 DatagramSocket().use { s ->
                     s.broadcast = true
@@ -219,8 +222,8 @@ class SyncClient(val host: String, val port: Int, private val pin: String?, priv
                             s.receive(p)
                             val j = JSONObject(String(p.data, 0, p.length))
                             if (j.optString("app") == "kororythm") {
-                                val h = PcHello.parse(j, p.address.hostAddress ?: continue)
-                                found[h.fp] = h
+                                val ip = p.address.hostAddress ?: continue
+                                answers += PcHello.parse(j, ip).copy(link = Link.of(ip))
                             }
                         } catch (_: SocketTimeoutException) {
                         } catch (_: org.json.JSONException) {
@@ -228,12 +231,13 @@ class SyncClient(val host: String, val port: Int, private val pin: String?, priv
                     }
                 }
             }
-            if (found.isEmpty()) runCatching { // cable (adb reverse)
+            runCatching { // a USB cable with adb reverse set by the PC
                 val c = SyncClient("127.0.0.1", SyncProtocol.PORT, null)
+                c.connectTimeoutMs = 700
                 val h = c.hello()
-                c.seenFp?.let { fp -> found[fp] = h.copy(name = h.name + " (USB)", fp = fp) }
+                c.seenFp?.let { fp -> answers += h.copy(host = "127.0.0.1", fp = fp, link = Link.USB_ADB) }
             }
-            found.values.toList()
+            answers.groupBy { it.fp }.values.map { same -> same.minBy { it.link.ordinal } }
         }
     }
 }
