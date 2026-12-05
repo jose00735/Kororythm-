@@ -27,6 +27,9 @@ export function playerWindow(root) {
   const eqT = textButton("EQ", "Show or hide the equalizer", () => winOp("toggle", { name: "eq" }), "toggle small");
   const plT = textButton("PL", "Show or hide the playlist", () => winOp("toggle", { name: "playlist" }), "toggle small");
   const libT = textButton("LIB", "Show or hide the library", () => winOp("toggle", { name: "library" }), "toggle small");
+  const syncT = textButton("SYNC", "Pair a phone and sync (Ctrl+Y)", () => winOp("toggle", { name: "sync" }), "toggle small");
+  const djT = textButton("DJ", "DJ: transitions, tempo, effect pads, hot cues (Ctrl+J)", () => winOp("toggle", { name: "dj" }), "toggle small");
+  const lyT = textButton("LYR", "Lyrics (Ctrl+K)", () => winOp("toggle", { name: "lyrics" }), "toggle small");
 
   const shadeTime = el("span", { class: "sh-time" });
   const shadeTitle = marquee("sh-title");
@@ -49,7 +52,7 @@ export function playerWindow(root) {
         el("div", { class: "info-row" }, fmtLine, badges),
         el("div", { class: "info-row vol-row" },
           el("span", { class: "vol-icon", html: icon.speaker, "aria-hidden": "true" }), vol,
-          el("span", { class: "spacer" }), eqT, plT, libT),
+          el("span", { class: "spacer" }), eqT, plT, libT, djT, lyT, syncT),
       ),
       el("div", { class: "seek-row" }, seek),
       el("div", { class: "transport" },
@@ -152,6 +155,9 @@ export function playerWindow(root) {
       eqT.classList.toggle("on", !!w.eq?.open);
       plT.classList.toggle("on", !!w.playlist?.open);
       libT.classList.toggle("on", !!w.library?.open);
+      syncT.classList.toggle("on", !!w.sync?.open);
+      djT.classList.toggle("on", !!w.dj?.open);
+      lyT.classList.toggle("on", !!w.lyrics?.open);
     },
   };
 }

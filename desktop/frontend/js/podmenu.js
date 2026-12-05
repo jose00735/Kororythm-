@@ -1,6 +1,6 @@
 // The iPod-style library browser: a stack of menus walked with a click wheel
 // (or the mouse wheel and arrow keys). Used by the Pod window, which also opens
-// over every other layout as the library browser (Ctrl+B).
+// in the Pod layout only.
 import { api, cmd, winOp } from "./bridge.js";
 import { el, fmt } from "./ui.js";
 import { icon } from "./icons.js";
@@ -62,6 +62,9 @@ export function podMenu(screen, { onNowPlaying, getState }) {
         { label: "Skin", open: { title: "Skin", load: async () => SKINS.map(([id, n]) => ({ label: n, check: (getState()?.skin) === id, run: () => { cmd("skin", { name: id }); refresh(); } })) } },
         { label: "Shuffle", right: st.shuffle ? "On" : "Off", run: () => { cmd("shuffle", { on: !getState()?.shuffle }); setTimeout(refresh, 120); } },
         { label: "Repeat", right: { off: "Off", all: "All", one: "One" }[st.repeat] || "Off", run: () => { cmd("repeat"); setTimeout(refresh, 120); } },
+        { label: "Sync with phone", run: () => winOp("open", { name: "sync" }) },
+        { label: "DJ", run: () => winOp("open", { name: "dj" }) },
+        { label: "Lyrics", run: () => winOp("open", { name: "lyrics" }) },
         { label: "Library window", run: () => winOp("toggle", { name: "library" }) },
       ];
     },

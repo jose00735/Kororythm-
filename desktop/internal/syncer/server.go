@@ -54,24 +54,27 @@ type Config struct {
 	FFmpeg func() string
 	// Addr overrides ":47800" (tests).
 	Addr string
+	// Remote lets paired phones control playback (nil = off).
+	Remote Remote
 }
 
 // Server is the PC side of the sync.
 type Server struct {
-	cfg   Config
-	st    *store
-	cert  tls.Certificate
-	fp    string
-	ln    net.Listener
-	udp   net.PacketConn
-	http  *http.Server
-	mu    sync.Mutex
-	code  string
-	exp   time.Time
-	tries int
-	sess  map[string]*session
-	busy  string // device syncing now
-	seen  time.Time
+	cfg      Config
+	st       *store
+	cert     tls.Certificate
+	fp       string
+	ln       net.Listener
+	udp      net.PacketConn
+	http     *http.Server
+	mu       sync.Mutex
+	code     string
+	exp      time.Time
+	tries    int
+	sess     map[string]*session
+	busy     string // device syncing now
+	seen     time.Time
+	remoteAt map[string]time.Time
 }
 
 type session struct {
@@ -226,6 +229,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/upload/{fp}", s.auth(s.uploadOffset))
 	mux.HandleFunc("PUT /v1/upload/{fp}", s.auth(s.upload))
 	mux.HandleFunc("POST /v1/sync/finish", s.auth(s.finish))
+	s.remoteRoutes(mux)
 	mux.HandleFunc("GET /v1/art/{id}", s.auth(func(w http.ResponseWriter, r *http.Request, d *Device) {
 		b, mime, ok := s.cfg.Library.Art(r.PathValue("id"))
 		if !ok {

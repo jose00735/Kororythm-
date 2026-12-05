@@ -94,10 +94,6 @@ fun LayoutTopBar(hooks: LayoutHooks, modifier: Modifier = Modifier, ink: Color =
         Canvas(Modifier.size(28.dp)) { drawParrot(androidx.compose.ui.geometry.Offset.Zero, size.minDimension) }
         Spacer(Modifier.width(8.dp))
         NeonText("KORORYTHM", Modifier.weight(1f), size = 13.sp, weight = FontWeight.Bold, spacing = 4.sp, color = ink)
-        if (LayoutState.current != PlayerLayoutId.POD) {
-            com.koro.kororythm.ui.pod.WheelIconButton()
-            Spacer(Modifier.width(6.dp))
-        }
         NeonButton("STYLE", { StyleSheetState.open = true })
         Spacer(Modifier.width(6.dp))
         NeonButton("LIBRARY", hooks.onOpenLibrary, accent = Neon.Orange)

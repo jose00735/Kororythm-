@@ -24,13 +24,13 @@ export function prismWindow(root) {
       { label: "Add a music folder…", run: () => api("lib/folders", { pick: true }).catch(() => go("settings")) },
       { label: "Rescan music folders", run: () => api("lib/scan", {}) },
       { label: "Downloads…", run: () => winOp("open", { name: "downloads" }) },
+      { label: "Sync with phone…  (Ctrl+Y)", run: () => winOp("open", { name: "sync" }) },
       "-",
       { label: "Exit", run: () => winOp("quit") },
     ],
     View: () => [
       { label: "Now Playing", run: () => go("now") },
       { label: "Library", run: () => go("albums") },
-      { label: "iPod browser (Ctrl+B)", run: () => winOp("toggle", { name: "pod" }) },
       "-",
       ...[["classic", "Classic layout"], ["pod", "Pod layout"], ["cover", "Cover Stage layout"]].map(([id, l]) => ({ label: l, run: () => cmd("layout", { name: id }) })),
       "-",
@@ -51,10 +51,13 @@ export function prismWindow(root) {
       { label: "Equalizer…", run: () => toggleEq() },
       ...[["Flat"], ["Bass"], ["Rock"], ["Pop"], ["Vocal"], ["Dance"], ["Treble"]].map(([n]) => ({ label: `EQ preset: ${n}`, run: () => cmd("preset", { name: n }) })),
       "-",
+      { label: "Pair a phone / Sync…", run: () => winOp("open", { name: "sync" }) },
+      { label: "DJ…  (Ctrl+J)", run: () => winOp("open", { name: "dj" }) },
+      { label: "Lyrics…  (Ctrl+K)", run: () => winOp("open", { name: "lyrics" }) },
       { label: "Settings…", run: () => go("settings") },
     ],
     Help: () => [
-      { label: "Keyboard: Space play/pause · Ctrl+B iPod browser · Ctrl+1–4 layouts", run: () => {} },
+      { label: "Keyboard: Space play/pause · Ctrl+L library · Ctrl+Y sync · Ctrl+1–4 layouts", run: () => {} },
       { label: "About Kororythm", run: async () => { const a = await api("about"); ask(`Kororythm for Windows ${a.version}\nFLAC and MP3 player · GPL-3.0`, { ok: "OK" }); } },
     ],
   };
@@ -119,7 +122,7 @@ export function prismWindow(root) {
           orb,
           iconButton("next", "Next", () => cmd("next"), "pr-pn next")),
         el("span", { class: "pr-vol-ic", html: icon.speaker, "aria-hidden": "true" }), vol),
-      el("div", { class: "pr-right" }, time, iconButton("list", "Now Playing / Library", () => go(view === "now" ? "albums" : "now"), "pr-small"))));
+      el("div", { class: "pr-right" }, time, iconButton("lyrics", "Lyrics (Ctrl+K)", () => winOp("toggle", { name: "lyrics" }), "pr-small"), iconButton("list", "Now Playing / Library", () => go(view === "now" ? "albums" : "now"), "pr-small"))));
 
   root.append(el("div", { class: "pr-frame" },
     title,
@@ -207,18 +210,22 @@ export function prismWindow(root) {
 }
 
 /** Lets an element drag the whole window (snapping is done in Go). */
-export function dragBy(handle) {
+export function dragBy(handle, skip = "") {
   let start = null, raf = 0, pending = null;
+  const end = () => { if (start) { start = null; winOp("dragEnd"); } };
   handle.addEventListener("pointerdown", (e) => {
-    if (e.target.closest("button, input, .slider") || e.button !== 0) return;
+    if (e.target.closest("button, input, .slider" + (skip ? ", " + skip : "")) || e.button !== 0) return;
     start = { x: e.screenX, y: e.screenY };
     handle.setPointerCapture(e.pointerId);
     winOp("dragStart");
   });
   handle.addEventListener("pointermove", (e) => {
     if (!start) return;
+    if (e.buttons === 0) return end(); // the button came up where we didn't hear it
     pending = { dx: Math.round(e.screenX - start.x), dy: Math.round(e.screenY - start.y) };
     if (!raf) raf = requestAnimationFrame(() => { raf = 0; winOp("dragMove", pending); });
   });
-  handle.addEventListener("pointerup", () => { if (start) { start = null; winOp("dragEnd"); } });
+  handle.addEventListener("pointerup", end);
+  handle.addEventListener("pointercancel", end);
+  handle.addEventListener("lostpointercapture", end);
 }

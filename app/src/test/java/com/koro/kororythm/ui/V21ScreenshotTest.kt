@@ -46,5 +46,18 @@ class V21ScreenshotTest {
     }
 
     @Test fun neon() = stages("210_sync_neon")
+
+    @Test fun remote() {
+        val q = listOf(
+            com.koro.kororythm.sync.RemoteTrack("1", "Neon Runway", "Grid Pilots", "Runways", 252_000, false),
+            com.koro.kororythm.sync.RemoteTrack("2", "Lightcycle Lullaby", "Grid Pilots", "Runways", 231_000, false),
+            com.koro.kororythm.sync.RemoteTrack("3", "Midnight Circuit", "Voltage Bloom", "Bloomfield", 198_000, false, queued = true),
+            com.koro.kororythm.sync.RemoteTrack("4", "Analog Horizon", "Static Coast", "Coastlines", 305_000, false),
+        )
+        val st = com.koro.kororythm.sync.RemoteState(pc = "JOSE-PC", track = q[1], playing = true, positionMs = 83_000, durationMs = 231_000,
+            at = now, volume = 0.7, shuffle = true, repeat = "all", cur = 1, queue = q, source = "Road trip")
+        val pc = com.koro.kororythm.sync.PairedPc("JOSE-PC", "192.168.1.20", 47800, "be6669f1".padEnd(64, '0'), "t")
+        paparazzi.snapshot("212_remote") { com.koro.kororythm.ui.sync.RemoteScreen(pc, onClose = {}, preview = st) }
+    }
     @Test fun pod() { SkinState.set(SkinId.POD); stages("211_sync_pod") }
 }

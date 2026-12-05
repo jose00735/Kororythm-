@@ -116,10 +116,11 @@ export function titleBar(title, { closable = true } = {}) {
       "-",
       ...[["neon", "Neon"], ["hifi", "HiFi"], ["pod", "Pod"], ["chrome", "Chrome Deck"]].map(([id, n]) => ({ label: `Skin: ${n}`, run: () => api("cmd", { op: "skin", name: id }) })),
       "-",
-      { label: "iPod browser  (Ctrl+B)", run: () => winOp("toggle", { name: "pod" }) },
       { label: "Library  (Ctrl+L)", run: () => winOp("toggle", { name: "library" }) },
       { label: "Downloads  (Ctrl+D)", run: () => winOp("toggle", { name: "downloads" }) },
       { label: "Sync with phone  (Ctrl+Y)", run: () => winOp("toggle", { name: "sync" }) },
+      { label: "DJ  (Ctrl+J)", run: () => winOp("toggle", { name: "dj" }) },
+      { label: "Lyrics  (Ctrl+K)", run: () => winOp("toggle", { name: "lyrics" }) },
     ]);
   });
   const bar = el("div", { class: "titlebar" },

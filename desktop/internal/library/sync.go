@@ -57,3 +57,23 @@ func (l *Library) update(id string, f func(*Track)) {
 		l.changed()
 	}
 }
+
+// SetAnalysis stores a song's DJ analysis.
+func (l *Library) SetAnalysis(id string, bpm, gainDb float64) {
+	l.update(id, func(t *Track) { t.BPM, t.GainDb, t.Analyzed = bpm, gainDb, true })
+}
+
+// SetCue sets hot cue k (0–3) to ms, or clears it with ms < 0.
+func (l *Library) SetCue(id string, k int, ms int64) {
+	if k < 0 || k > 3 {
+		return
+	}
+	l.update(id, func(t *Track) {
+		c := append([]int64(nil), t.Cues...)
+		for len(c) < 4 {
+			c = append(c, -1)
+		}
+		c[k] = ms
+		t.Cues = c
+	})
+}

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -128,5 +129,40 @@ func TestAPIJourney(t *testing.T) {
 	resp, _ := http.Get(srv.URL + "/api/art/nope")
 	if resp.StatusCode != 404 {
 		t.Fatalf("missing art should 404, got %d", resp.StatusCode)
+	}
+}
+
+func TestFreshSetupHasNoFolders(t *testing.T) {
+	a, err := New(t.TempDir(), nopHost{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	srv := httptest.NewServer(a.Handler(nil))
+	defer srv.Close()
+	res, err := http.Get(srv.URL + "/api/lib/folders")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(res.Body)
+	if strings.TrimSpace(string(b)) != "[]" {
+		t.Fatalf("fresh setup folders = %s, want []", b)
+	}
+}
+
+func TestRemoteOnlyPlayback(t *testing.T) {
+	a, err := New(t.TempDir(), nopHost{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if err := a.RemoteDo([]byte(`{"op":"layout","name":"pod"}`)); err == nil {
+		t.Fatal("the phone must not change layouts")
+	}
+	if err := a.RemoteDo([]byte(`{"op":"volume","v":0.5}`)); err != nil {
+		t.Fatal(err)
+	}
+	if st := a.RemoteState().(RemoteState); st.Volume != 0.5 || st.Queue == nil {
+		t.Fatalf("%+v", st)
 	}
 }

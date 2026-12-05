@@ -1,5 +1,6 @@
 package com.koro.kororythm.sync
 
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
@@ -59,6 +60,21 @@ class SyncClientInteropTest {
             c.upload(plan.session, tracks[1].fp, night.length(), { night.inputStream() }) {}
             val merged = c.finish(plan.session, mapOf(tracks[0].fp to PlayCount(2, 5)))
             assertEquals(2, merged[tracks[0].fp]?.plays)
+
+            // remote control: state, a command, search, and the live event stream
+            val remote = RemoteClient(c)
+            assertEquals("Neon Runway", remote.state().track?.title)
+            assertEquals(true, remote.cmd("toggle").playing)
+            assertEquals("Neon Runway x", remote.search("x").single().title)
+            assertEquals("Road trip", remote.playlists().single().name)
+            val seen = mutableListOf<String>()
+            kotlinx.coroutines.withTimeout(5000) {
+                val job = launch { remote.events { t, _ -> seen += t } }
+                while (seen.isEmpty()) kotlinx.coroutines.delay(20)
+                job.cancel() // closing must not hang
+                job.join()
+            }
+            assertEquals("state", seen.first())
         } finally {
             proc.outputStream.close()
             proc.waitFor()

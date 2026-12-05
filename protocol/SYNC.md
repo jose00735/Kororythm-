@@ -122,3 +122,26 @@ to its Sync window. `kind` is one of `code`, `paired`, `start`, `plan`, `file`, 
 `received`, `done`, `error`.
 
 The phone builds the same picture from its own `SyncBus`.
+
+## Remote control (2.3)
+
+A paired phone can drive the PC's player, the way a phone controls YouTube on a TV. Every
+call needs the pairing token.
+
+- `GET /v1/remote/state` returns the PC's player:
+  `{pc, track{id,title,artist,album,durationMs,hasArt}, playing, positionMs, durationMs, volume, shuffle, repeat, cur, queue[...], source}`.
+- `POST /v1/remote/cmd` sends a command and returns the new state. The command is
+  `{op, …}`, where `op` is one of:
+  - `toggle`, `play`, `pause`, `stop`, `next` (uses the DJ transition), `prev`
+  - `seek{ms}`, `volume{v}`, `shuffle{on}`, `repeat`
+  - `playAt{i}`, `remove{i}`, `move{i,j}`
+  - `playTracks{ids,i,source}`, `enqueue{ids,next}`
+  - `playPlaylist{name: playlist id}`
+
+  Layout, skin and window commands are refused.
+- `GET /v1/remote/search?q=` returns up to 300 songs.
+- `GET /v1/remote/playlists` returns `[{id, name, count}]`.
+- `GET /v1/remote/events` is a server-sent-events stream of `{"t":"state"|"tick","d":…}`.
+  The PC sends a `: ping` comment every 15 s. The phone treats 40 s of silence as a lost
+  connection and reconnects.
+- Cover art comes from `GET /v1/art/{id}`.

@@ -8,11 +8,13 @@ import { prismWindow } from "./win-prism.js";
 import { coverWindow } from "./win-cover.js";
 import { downloadsWindow } from "./win-downloads.js";
 import { syncWindow } from "./win-sync.js";
+import { djWindow } from "./win-dj.js";
+import { lyricsWindow } from "./win-lyrics.js";
 import { cmd, winOp } from "./bridge.js";
 
 const builders = {
   player: playerWindow, eq: eqWindow, playlist: playlistWindow, library: libraryWindow,
-  pod: podWindow, prism: prismWindow, cover: coverWindow, downloads: downloadsWindow, sync: syncWindow,
+  pod: podWindow, prism: prismWindow, cover: coverWindow, downloads: downloadsWindow, sync: syncWindow, dj: djWindow, lyrics: lyricsWindow,
 };
 const root = document.getElementById("win");
 root.classList.add(`w-${WIN}`);
@@ -41,10 +43,11 @@ const LAYOUT_KEYS = { "1": "classic", "2": "pod", "3": "prism", "4": "cover" };
 addEventListener("keydown", (e) => {
   if (!e.ctrlKey || e.target.closest?.("input")) return;
   const k = e.key.toLowerCase();
-  if (k === "b") winOp("toggle", { name: "pod" });
-  else if (k === "l") winOp("toggle", { name: "library" });
+  if (k === "l") winOp("toggle", { name: "library" });
   else if (k === "d") winOp("toggle", { name: "downloads" });
   else if (k === "y") winOp("toggle", { name: "sync" });
+  else if (k === "j") winOp("toggle", { name: "dj" });
+  else if (k === "k") winOp("toggle", { name: "lyrics" });
   else if (LAYOUT_KEYS[k]) cmd("layout", { name: LAYOUT_KEYS[k] });
   else return;
   e.preventDefault();

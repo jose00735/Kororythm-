@@ -17,13 +17,13 @@ An Android music player for FLAC and MP3 with a classic Winamp layout, two skins
 
 Built with Kotlin, Jetpack Compose and AndroidX Media3. Design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Kororythm for Windows (2.2) — `desktop/`
+## Kororythm for Windows (2.3) — `desktop/`
 
 A Windows version written in Go, with the same skins, equalizer and play queue as the phone app.
 
 - **Classic layout as real floating windows**: player, equalizer, playlist and library are separate windows. Drag one by its title strip and it snaps to the others and to the screen edges; windows docked to the player move with it; double-click a title strip to shade a window down to one line. Each window remembers its place.
 - **Go audio engine**: FLAC (16/24-bit, any sample rate) and MP3, gapless hand-over between songs, optional crossfade, the same 10-band EQ, presets and Boost as Android, and a live spectrum.
-- **Library**: watches your music folders (Music by default), reads tags and cover art, and browses by artist, album, song, genre and decade, with search.
+- **Library**: watches the music folders you add in Settings (none are picked for you), reads tags and cover art, and browses by artist, album, song, genre and decade, with search.
 - **Play next / Add to end**, shuffle and repeat, with the playlist split into *From <list>* and *Queued by you* sections.
 - **Skins**: Neon, HiFi, Pod and Chrome Deck. **Tray icon** keeps music playing with every window hidden.
 
@@ -37,9 +37,29 @@ Develop: `cd desktop && go test ./...`; `go run ./cmd/kororythm-dev -music <fold
 - **Pod** — a window shaped like an iPod: screen and click wheel only. Drag round the wheel (or use the mouse wheel / arrow keys) to scroll menus, Enter is the centre button, Esc is MENU. Music → Playlists, Artists, Albums, Songs, Genres, Decades; Shuffle Songs; Now Playing (the wheel is volume, centre press scrubs).
 - **Prism** — a Windows 7-style media player window: glass frame, File / View / Play / Tools / Help menus, library tree, the PRISM light show from Android, and a glossy control bar with a round play button. Tools → Equalizer opens an EQ drawer.
 - **Cover Stage** — a phone-shaped window with the spring-driven cover flow, title, seek, transport and *Up next*.
-- **iPod browser everywhere** — Ctrl+B opens the iPod over any layout to walk the library with the wheel.
 - **Playlists on the PC** (no duplicates), saved from the queue or with *Add to playlist…*; play counts are kept for sync.
 - **Downloads** (Ctrl+D) — paste a link, fetch (stoppable), pick playlist songs, save as tagged MP3 (V0 or 320) into *Music\Kororythm Downloads*, with a live LOG. yt-dlp and ffmpeg are fetched from their GitHub releases the first time.
+
+**New in 2.3**
+
+- **DJ window** (Ctrl+J or **DJ** on the player). This is the Android DJ deck:
+  - Transitions: cut, crossfade, echo out, filter sweep, vinyl brake, rewind and scratch, with a length setting and auto-mix. Next uses the chosen transition.
+  - Tempo ±8 % with key lock.
+  - Effect pads: echo, flanger, gate, bitcrush, beat repeat ½ / ¼, and a low/high-pass filter.
+  - Hot cues A–D for each song.
+  - BPM and loudness analysis in the background, with optional volume levelling.
+- **Lyrics** (Ctrl+K, **LYR** on the player, or *Lyrics…* on a song in the library):
+  - Synced lines light up as they're sung; click a line to jump there.
+  - **FIND LYRICS** searches LRCLIB (it also searches once by itself for a song with no lyrics).
+  - **SAVE INTO FILE** writes the lyrics into the FLAC or MP3. Lyrics already inside a file show up on their own.
+- **Phone remote:** a paired phone can control the PC's music, like a phone controls YouTube on a TV: cover, live seek, play/pause/skip, volume, shuffle/repeat, the queue, search and playlists.
+- **Fixes:**
+  - Clicking any Winamp window brings all of them to the front together, docked or not.
+  - Cover Stage covers no longer stick to the mouse.
+  - A new setup no longer picks a music folder for you; you add your own in Settings.
+  - Settings no longer go blank when no folder is set.
+  - Pairing a phone is now in Settings, on the player (**SYNC**) and in every layout's menus.
+  - The iPod browser now only exists in the Pod layout.
 
 **New in 2.1 / 2.2 — phone ⇄ PC sync, like iTunes** (protocol: [`protocol/SYNC.md`](protocol/SYNC.md)):
 
@@ -48,6 +68,10 @@ Develop: `cd desktop && go test ./...`; `go run ./cmd/kororythm-dev -music <fold
 - **Animated on both sides:** a radar while searching, then a glowing arc between the PC and the phone with album covers flying along it in the direction they travel, a progress ring, and the parrot landing on the phone when it's done.
 - **Wi-Fi, USB tethering or a cable:** the phone finds the PC by broadcast on any network it is on, including USB tethering. With *USE USB CABLE* on the PC (it fetches adb once and needs USB debugging on the phone), the phone connects through the cable even with no network at all. You can also type the PC's address.
 - **Selective sync (2.2):** everything, or only chosen PC playlists. A storage bar sets how much space to keep free on the phone, and songs that don't fit wait for the next sync. Hi-res FLAC can arrive as 16-bit FLAC (converted on the PC with ffmpeg). The phone can also sync by itself on Wi-Fi while charging.
+
+## New in v2.3 (Android) — remote for the PC
+
+*LIBRARY ▸ ⇅ ▸ REMOTE* on a paired PC turns the phone into a remote for the PC's music. It shows what's playing with its cover and a live seek bar, and has play/pause/skip, volume, shuffle and repeat, the PC's queue (tap a song to jump to it), and search and playlists to play now, play next or add to the end. The click-wheel browse button outside the Pod layout is gone: the iPod menus are only in the Pod layout.
 
 ## New in v2.2 (Android) — sync with your PC
 
@@ -59,8 +83,6 @@ Develop: `cd desktop && go test ./...`; `go run ./cmd/kororythm-dev -music <fold
   Genres, Decades; Up Next; Now Playing; Shuffle Songs; Settings (shuffle, repeat, layout, skin).
   Turn the wheel to move, press the centre to open or play, MENU to go back a level. Levels slide
   in and out like the real thing, and rows can be tapped too.
-- **Browse with the wheel anywhere:** the small click-wheel button next to STYLE (Classic,
-  Cover Stage, Prism) opens the same menus in a sheet with its own click wheel.
 - **Prism:** the controls are now a Windows 7 media-player bar: smoked glass, a glowing seek
   line, the round play orb joined to ⏮ / ⏭, stop, shuffle, repeat and lyrics, tinted per skin.
 

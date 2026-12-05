@@ -25,7 +25,7 @@ var trayIcon []byte
 
 var titles = map[string]string{
 	"player": "Kororythm", "eq": "Kororythm Equalizer", "playlist": "Kororythm Playlist", "library": "Kororythm Library",
-	"pod": "Kororythm", "prism": "Kororythm", "cover": "Kororythm", "downloads": "Kororythm Downloads", "sync": "Kororythm Sync",
+	"pod": "Kororythm", "prism": "Kororythm", "cover": "Kororythm", "downloads": "Kororythm Downloads", "sync": "Kororythm Sync", "dj": "Kororythm DJ", "lyrics": "Kororythm Lyrics",
 }
 
 // Each layout's own window gets a taskbar button; the side windows don't.
@@ -165,6 +165,17 @@ func main() {
 			w.RegisterHook(events.Common.WindowRestore, func(*application.WindowEvent) { core.Win.ApplyAll() })
 			w.RegisterHook(events.Common.WindowUnMinimise, func(*application.WindowEvent) { core.Win.ApplyAll() })
 		}
+		if classicGroup[name] {
+			w.OnWindowEvent(events.Common.WindowFocus, func(*application.WindowEvent) {
+				h.mu.Lock()
+				wins := make(map[string]*application.WebviewWindow, len(h.wins))
+				for k, v := range h.wins {
+					wins[k] = v
+				}
+				h.mu.Unlock()
+				raiseGroup(n, wins)
+			})
+		}
 		// Alt+F4 on a side window hides it; on a layout's own window it quits.
 		w.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 			if onTaskbar[n] && n != "pod" {
@@ -221,9 +232,10 @@ func main() {
 		id := l[0]
 		layouts.Add(l[1]).OnClick(func(*application.Context) { _ = core.Do(app.Command{Op: "layout", Name: id}) })
 	}
-	menu.Add("iPod browser").OnClick(func(*application.Context) { core.Win.SetOpen("pod", !core.Win.IsOpen("pod")) })
 	menu.Add("Downloads").OnClick(func(*application.Context) { core.Win.SetOpen("downloads", true) })
 	menu.Add("Sync with phone").OnClick(func(*application.Context) { core.Win.SetOpen("sync", true) })
+	menu.Add("DJ").OnClick(func(*application.Context) { core.Win.SetOpen("dj", true) })
+	menu.Add("Lyrics").OnClick(func(*application.Context) { core.Win.SetOpen("lyrics", true) })
 	menu.AddSeparator()
 	menu.Add("Play / Pause").OnClick(func(*application.Context) { _ = core.Do(app.Command{Op: "toggle"}) })
 	menu.Add("Next").OnClick(func(*application.Context) { _ = core.Do(app.Command{Op: "next"}) })

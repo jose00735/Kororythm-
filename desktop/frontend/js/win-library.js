@@ -1,5 +1,5 @@
 import { el, fmt, textButton, iconButton, titleBar, resizeGrip, contextMenu, slider, ask } from "./ui.js";
-import { api, cmd } from "./bridge.js";
+import { api, cmd, winOp } from "./bridge.js";
 import { icon } from "./icons.js";
 
 const SECTIONS = [
@@ -225,6 +225,7 @@ export function createBrowser({ main, crumbs, onSection = () => {} }) {
         { label: "Add to end of queue", run: () => cmd("enqueue", { ids: [t.id], next: false }) },
         "-",
         { label: "Add to playlist…", run: () => addToPlaylist([t.id], e.clientX, e.clientY) },
+        { label: "Lyrics…  (find, save into the file)", run: async () => { await winOp("open", { name: "lyrics" }); api("lyrics/show", { id: t.id }).catch(() => {}); } },
         ...(playlistId ? [{ label: "Remove from this playlist", run: async () => { await api(`playlists/${playlistId}/remove`, { i }); show(); } }] : []),
       ]));
       return r;
@@ -240,7 +241,7 @@ export function createBrowser({ main, crumbs, onSection = () => {} }) {
   }
 
   async function settingsView() {
-    const folders = await api("lib/folders");
+    const folders = (await api("lib/folders").catch(() => [])) || [];
     const list = el("div", { class: "folders" }, folders.length ? folders.map((f) => el("div", { class: "folder" },
       el("span", { class: "folder-ic", html: icon.folder }), el("span", { class: "folder-path" }, f),
       iconButton("close", `Stop watching ${f}`, async () => { await api("lib/folders", { folders: folders.filter((x) => x !== f) }); show(); }, "flat small"))) :
@@ -261,6 +262,7 @@ export function createBrowser({ main, crumbs, onSection = () => {} }) {
       el("section", { class: "set" }, el("h3", { class: "lib-h" }, "Music folders"),
         el("p", { class: "muted" }, "Kororythm watches these folders and adds new FLAC and MP3 files on its own."),
         list, el("div", { class: "set-row" }, add, textButton("RESCAN", "Read every folder again", () => api("lib/scan", {}))), manual),
+      phoneSection(),
       el("section", { class: "set" }, el("h3", { class: "lib-h" }, "Layout"),
         el("div", { class: "skins" }, LAYOUTS.map(([id, name, blurb]) => el("button", {
           class: `skin-card ${st?.layout === id ? "on" : ""}`, "aria-pressed": String(st?.layout === id),
@@ -280,6 +282,23 @@ export function createBrowser({ main, crumbs, onSection = () => {} }) {
       el("section", { class: "set" }, el("h3", { class: "lib-h" }, "About"),
         el("p", { class: "muted" }, `Kororythm for Windows ${about.version} · GPL-3.0`)),
     );
+  }
+
+  // Phone: pair and sync from Settings too (the Sync window does the work and the animation).
+  function phoneSection() {
+    const box = el("section", { class: "set" }, el("h3", { class: "lib-h" }, "Phone"),
+      el("p", { class: "muted" }, "Pair your Android phone to sync songs, playlists and play counts, or to use it as a remote for this PC."));
+    const list = el("div", { class: "folders" });
+    const row = el("div", { class: "set-row" },
+      textButton("PAIR A PHONE", "Show a pairing code in the Sync window", async () => { await winOp("open", { name: "sync" }); api("sync/code", {}).catch(() => {}); }, "accent"),
+      textButton("OPEN SYNC", "Open the Sync window", () => winOp("open", { name: "sync" })));
+    box.append(list, row);
+    api("sync").then((s) => {
+      list.replaceChildren(...(s.devices?.length ? s.devices.map((d) => el("div", { class: "folder" },
+        el("span", { class: "folder-ic", html: icon.phone || icon.folder }), el("span", { class: "folder-path" }, `${d.name}${d.lastSync ? " · synced " + new Date(d.lastSync).toLocaleString() : " · not synced yet"}`)))
+        : [el("div", { class: "muted" }, "No phone paired yet.")]));
+    }).catch(() => list.replaceChildren(el("div", { class: "muted" }, "Sync is not available.")));
+    return box;
   }
 
   function toast(msg) {

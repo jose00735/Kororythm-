@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jose00735/kororythm/desktop/internal/audio"
+	"github.com/jose00735/kororythm/desktop/internal/dj"
 	"github.com/jose00735/kororythm/desktop/internal/dsp"
 	"github.com/jose00735/kororythm/desktop/internal/library"
 	"github.com/jose00735/kororythm/desktop/internal/settings"
@@ -38,6 +39,8 @@ type State struct {
 	Skin       string         `json:"skin"`
 	Layout     string         `json:"layout"`
 	Crossfade  int            `json:"crossfadeMs"`
+	BPM        float64        `json:"bpm,omitempty"`
+	Transition string         `json:"transition,omitempty"`
 	AlwaysTop  bool           `json:"alwaysOnTop"`
 	Songs      int            `json:"songs"`
 	Scanning   bool           `json:"scanning"`
@@ -68,7 +71,11 @@ func New(lib *library.Library, eng *audio.Engine, set *settings.Store) *Player {
 	}
 	eng.SetVolume(d.Volume)
 	eng.SetEq(d.Eq)
-	eng.SetCrossfade(d.Crossfade)
+	if d.DJ != nil {
+		eng.SetDJ(*d.DJ)
+	} else {
+		eng.SetCrossfade(d.Crossfade)
+	}
 	eng.SetNextFunc(p.nextForEngine)
 	go p.events()
 	return p
@@ -218,14 +225,25 @@ func (p *Player) Pause() { p.eng.Pause(); p.changed() }
 // Stop stops and rewinds.
 func (p *Player) Stop() { p.eng.Stop(); p.changed() }
 
-// Next skips forward.
+// Next skips forward, with the DJ transition when one is set.
 func (p *Player) Next() {
 	p.mu.Lock()
 	i, ok := p.q.Next()
-	p.mu.Unlock()
+	var id string
 	if ok {
-		p.playIndex(i)
+		id = p.q.Items[i].ID
 	}
+	p.mu.Unlock()
+	if !ok {
+		return
+	}
+	t, found := p.lib.Get(id)
+	if !found {
+		p.playIndex(i)
+		return
+	}
+	_ = p.eng.TransitionTo(t.ID, t.Path)
+	p.changed()
 }
 
 // Prev restarts the song if it is past 3 s, otherwise goes back one.
@@ -316,9 +334,25 @@ func (p *Player) SetEq(s dsp.EqSettings) {
 // SetCrossfade sets the crossfade (0 = gapless).
 func (p *Player) SetCrossfade(ms int) {
 	p.eng.SetCrossfade(ms)
-	p.set.Update(func(d *settings.Data) { d.Crossfade = ms })
+	s := p.eng.DJ()
+	p.set.Update(func(d *settings.Data) { d.Crossfade = ms; d.DJ = &s })
 	p.changed()
 }
+
+// SetDJ applies and saves the DJ deck settings.
+func (p *Player) SetDJ(s dj.Settings) {
+	p.eng.SetDJ(s)
+	s = p.eng.DJ()
+	cross := 0
+	if s.AutoMix && s.Transition == "crossfade" {
+		cross = s.DurationMs
+	}
+	p.set.Update(func(d *settings.Data) { d.DJ = &s; d.Crossfade = cross })
+	p.changed()
+}
+
+// Touch tells the windows the state changed (after a seek from outside the player).
+func (p *Player) Touch() { p.changed() }
 
 // SetLook changes skin, layout or always-on-top.
 func (p *Player) SetLook(f func(*settings.Data)) { p.set.Update(f); p.changed() }
@@ -347,7 +381,7 @@ func (p *Player) State() State {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s := State{
-		Playing: st.Playing, PositionMs: st.PositionMs, DurationMs: st.DurationMs, Volume: d.Volume,
+		Playing: st.Playing, PositionMs: st.PositionMs, DurationMs: st.DurationMs, Volume: d.Volume, BPM: st.BPM, Transition: st.Transition,
 		Shuffle: p.q.Shuffle, Repeat: p.q.Repeat, Cur: p.q.Cur, Source: p.q.Source,
 		Eq: d.Eq, Skin: d.Skin, Layout: d.Layout, Crossfade: d.Crossfade, AlwaysTop: d.AlwaysTop,
 		Songs: p.lib.Count(), Scanning: p.lib.Scanning(), Message: p.message, Queue: make([]Entry, 0, len(p.q.Items)),

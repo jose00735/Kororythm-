@@ -15,8 +15,6 @@ import com.koro.kororythm.ui.player.LayoutHooks
 import com.koro.kororythm.ui.player.PodLayout
 import com.koro.kororythm.ui.player.PodMode
 import com.koro.kororythm.ui.player.PrismLayout
-import com.koro.kororythm.ui.pod.BrowseSheet
-import com.koro.kororythm.ui.pod.BrowseState
 import com.koro.kororythm.ui.pod.PodCatalog
 import com.koro.kororythm.ui.pod.PodMenuState
 import com.koro.kororythm.ui.pod.PodTree
@@ -40,7 +38,7 @@ class V20ScreenshotTest {
         maxPercentDifference = 0.1,
     )
 
-    @After fun reset() { SkinState.set(SkinId.NEON); BrowseState.open = false }
+    @After fun reset() { SkinState.set(SkinId.NEON) }
 
     private object NoActions : PlayerActions {
         override fun playPause() {}; override fun play() {}; override fun pause() {}; override fun stop() {}
@@ -102,14 +100,6 @@ class V20ScreenshotTest {
         SkinState.set(SkinId.POD)
         val m = menu("Settings", "Skin")
         paparazzi.snapshot("202_pod_settings_skin") { PodLayout(state, NoActions, LayoutHooks(), startMode = PodMode.MENU, menuState = m) }
-    }
-
-    @Test fun browseSheetOverCover() = listOf(SkinId.NEON, SkinId.HIFI).forEach { s ->
-        SkinState.set(s); BrowseState.open = true
-        val m = menu("Music", "Albums").also { it.tick(2) }
-        paparazzi.snapshot("203_browse_${s.name.lowercase()}") {
-            Box(Modifier.fillMaxSize()) { CoverLayout(state, NoActions, LayoutHooks()); BrowseSheet(state, NoActions, m) }
-        }
     }
 
     @Test fun prismWmpBar() = SkinId.entries.forEach { s ->

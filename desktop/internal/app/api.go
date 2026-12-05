@@ -177,6 +177,8 @@ func (a *App) Handler(ui fs.FS) http.Handler {
 		writeJSON(w, a.DL.State())
 	})
 
+	a.djRoutes(mux)
+	a.lyricsRoutes(mux)
 	mux.HandleFunc("GET /api/sync", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.syncState()) })
 	mux.HandleFunc("POST /api/sync/{op}", func(w http.ResponseWriter, r *http.Request) {
 		if a.Sync == nil {

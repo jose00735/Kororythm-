@@ -1,6 +1,7 @@
 package com.koro.kororythm.sync
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -72,6 +73,46 @@ class SyncClient(val host: String, val port: Int, private val pin: String?, priv
         c.setRequestProperty("Content-Type", "application/json")
         c.outputStream.use { it.write(body.toString().toByteArray()) }
         return json(c)
+    }
+
+    // ---- small helpers for the remote ----
+    internal fun getJson(path: String): JSONObject = json(open(path))
+    internal fun getText(path: String): String = check(open(path)).inputStream.bufferedReader().use { it.readText() }
+    internal fun postJson(path: String, body: JSONObject): JSONObject = post(path, body)
+
+    /**
+     * Reads a server-sent-events stream line by line until [onLine] returns false, the stream
+     * ends, or the caller is cancelled. Reads wake every second to notice cancellation (a
+     * blocked TLS read can't be interrupted), keeping any half line between wake-ups.
+     */
+    internal suspend fun stream(path: String, onLine: suspend (String) -> Boolean) {
+        val c = open(path)
+        c.readTimeout = 1_000
+        check(c)
+        try {
+            val ins = c.inputStream
+            val line = java.io.ByteArrayOutputStream()
+            val chunk = ByteArray(8192)
+            var lastData = System.currentTimeMillis()
+            while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+                val n = try { ins.read(chunk) } catch (_: java.net.SocketTimeoutException) {
+                    if (System.currentTimeMillis() - lastData > 40_000) throw SyncException("The PC stopped answering")
+                    continue
+                }
+                if (n < 0) break
+                lastData = System.currentTimeMillis()
+                for (i in 0 until n) {
+                    val b = chunk[i]
+                    if (b == '\n'.code.toByte()) {
+                        val text = line.toString(Charsets.UTF_8).trimEnd('\r')
+                        line.reset()
+                        if (!onLine(text)) return
+                    } else line.write(b.toInt())
+                }
+            }
+        } finally {
+            runCatching { c.disconnect() }
+        }
     }
 
     suspend fun hello(): PcHello = withContext(Dispatchers.IO) { PcHello.parse(json(open("/v1/hello")), host) }

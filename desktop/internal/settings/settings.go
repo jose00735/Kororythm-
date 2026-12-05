@@ -4,6 +4,7 @@ package settings
 
 import (
 	"encoding/json"
+	"github.com/jose00735/kororythm/desktop/internal/dj"
 	"os"
 	"path/filepath"
 	"sync"
@@ -33,6 +34,7 @@ type Data struct {
 	Windows   map[string]Win  `json:"windows"`
 	Queue     json.RawMessage `json:"queue,omitempty"`
 	ResumeMs  int64           `json:"resumeMs,omitempty"`
+	DJ        *dj.Settings    `json:"dj,omitempty"`
 }
 
 // Store loads and saves Data.

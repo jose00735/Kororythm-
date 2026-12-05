@@ -14,6 +14,7 @@ import (
 	"github.com/jose00735/kororythm/desktop/internal/audio"
 	"github.com/jose00735/kororythm/desktop/internal/downloads"
 	"github.com/jose00735/kororythm/desktop/internal/library"
+	"github.com/jose00735/kororythm/desktop/internal/lyrics"
 	"github.com/jose00735/kororythm/desktop/internal/player"
 	"github.com/jose00735/kororythm/desktop/internal/settings"
 	"github.com/jose00735/kororythm/desktop/internal/syncer"
@@ -21,7 +22,7 @@ import (
 )
 
 // Version is shown in the About box and the installer.
-var Version = "2.2.0"
+var Version = "2.3.0"
 
 // Windows of the Classic layout, with their default places.
 var Windows = map[string]winmgr.State{
@@ -34,6 +35,8 @@ var Windows = map[string]winmgr.State{
 	"cover":     {Rect: winmgr.Rect{X: 180, Y: 40, W: 400, H: 800}},
 	"downloads": {Rect: winmgr.Rect{X: 640, Y: 120, W: 600, H: 560}},
 	"sync":      {Rect: winmgr.Rect{X: 660, Y: 140, W: 560, H: 620}},
+	"dj":        {Rect: winmgr.Rect{X: 600, Y: 90, W: 470, H: 640}},
+	"lyrics":    {Rect: winmgr.Rect{X: 600, Y: 110, W: 420, H: 560}},
 }
 
 // Hooks are what only the desktop shell can do.
@@ -62,23 +65,26 @@ type App struct {
 	syncMu  sync.Mutex
 	syncOn  bool
 	syncLog []syncer.Event
+	an      analysis
+	lyr     *lyrics.Store
+	lrc     *lyrics.Client
 }
 
 // New opens the library and settings in dir and starts the audio device.
 func New(dir string, host winmgr.Host) (*App, error) {
 	set := settings.Open(filepath.Join(dir, "settings.json"))
 	lib := library.Open(filepath.Join(dir, "library.json"))
-	if len(lib.Folders()) == 0 {
-		if home, err := os.UserHomeDir(); err == nil {
-			music := filepath.Join(home, "Music")
-			if st, err := os.Stat(music); err == nil && st.IsDir() {
-				lib.SetFolders([]string{music})
-			}
-		}
-	}
+	// No folder is picked for you: a new setup starts empty and you add your own in Settings.
 	eng := audio.NewEngine()
 	a := &App{Lib: lib, Eng: eng, Set: set, Hub: NewHub(), stop: make(chan struct{})}
 	a.Player = player.New(lib, eng, set)
+	a.lyr, a.lrc = lyrics.OpenStore(lyricsFile(dir)), lyrics.NewClient()
+	eng.SetInfo(func(id string) (float64, float64, bool) {
+		if t, ok := lib.Get(id); ok && t.Analyzed {
+			return t.BPM, t.GainDb, true
+		}
+		return 0, 0, false
+	})
 	a.Win = winmgr.New(host, Windows)
 	saved := map[string]winmgr.State{}
 	for n, w := range set.Get().Windows {
@@ -104,6 +110,7 @@ func New(dir string, host winmgr.Host) (*App, error) {
 	pcName, _ := os.Hostname()
 	if s, err := syncer.New(syncer.Config{
 		Dir: filepath.Join(dir, "sync"), Name: pcName, Library: lib, Inbox: syncDir, FFmpeg: a.DL.FFmpegPath,
+		Remote: a,
 		Notify: func(e syncer.Event) {
 			if e.Kind == "received" {
 				a.ensureWatched(syncDir)
@@ -131,6 +138,7 @@ func New(dir string, host winmgr.Host) (*App, error) {
 		})
 		a.Hub.Send("win", a.winStates())
 	})
+	go a.autoAnalyze()
 	a.Player.OnChange(a.pushState)
 	lib.OnChange(a.pushState)
 	out, err := audio.OpenOutput(eng)

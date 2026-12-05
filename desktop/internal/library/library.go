@@ -39,6 +39,12 @@ type Track struct {
 	Plays       int    `json:"plays,omitempty"`
 	LastPlayed  int64  `json:"lastPlayed,omitempty"`
 	Fingerprint string `json:"fp,omitempty"`
+	// DJ analysis: tempo (0 = no clear beat) and levelling gain towards −18 LUFS.
+	BPM      float64 `json:"bpm,omitempty"`
+	GainDb   float64 `json:"gainDb,omitempty"`
+	Analyzed bool    `json:"analyzed,omitempty"`
+	// Cues: hot cues A–D in ms (-1 = empty).
+	Cues []int64 `json:"cues,omitempty"`
 }
 
 // AlbumKey groups tracks into albums.
@@ -139,7 +145,7 @@ func (l *Library) Save() error {
 func (l *Library) Folders() []string {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
-	return append([]string(nil), l.folders...)
+	return append([]string{}, l.folders...) // never nil: the UI gets [] not null
 }
 
 // SetFolders replaces the watched folders.
@@ -186,8 +192,16 @@ func (l *Library) put(ts []*Track, remove []string) {
 			if t.Plays == 0 {
 				t.Plays, t.LastPlayed = old.Plays, old.LastPlayed
 			}
-			if t.Fingerprint == "" && old.Size == t.Size && old.ModTime == t.ModTime {
-				t.Fingerprint = old.Fingerprint
+			if old.Size == t.Size && old.ModTime == t.ModTime {
+				if t.Fingerprint == "" {
+					t.Fingerprint = old.Fingerprint
+				}
+				if !t.Analyzed {
+					t.BPM, t.GainDb, t.Analyzed = old.BPM, old.GainDb, old.Analyzed
+				}
+			}
+			if t.Cues == nil {
+				t.Cues = old.Cues
 			}
 		}
 		if t.AddedAt == 0 {

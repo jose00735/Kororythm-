@@ -99,9 +99,9 @@ func TestLayoutsShowTheirWindows(t *testing.T) {
 	if h.shown["player"] || h.shown["eq"] || !h.shown["prism"] || !h.shown["library"] {
 		t.Fatalf("prism layout shows %v", h.shown)
 	}
-	m.SetOpen("pod", true) // iPod browser over Prism
-	if !h.shown["pod"] {
-		t.Fatal("pod browser should float over prism")
+	m.SetOpen("pod", true) // the iPod is only a layout now, never a browser over Prism
+	if h.shown["pod"] {
+		t.Fatal("pod must not float over prism")
 	}
 	m.SetLayout("classic")
 	if !h.shown["player"] || !h.shown["eq"] || h.shown["prism"] || h.shown["pod"] {

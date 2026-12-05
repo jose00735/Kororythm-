@@ -87,7 +87,7 @@ import kotlin.math.sin
 
 /** Sync with a PC: find it, pair with the code it shows, then watch the songs travel. */
 @Composable
-fun SyncScreen(onClose: () -> Unit) {
+fun SyncScreen(onClose: () -> Unit, onRemote: (PairedPc) -> Unit = {}) {
     val context = LocalContext.current
     val store = remember { SyncStore(context) }
     var pcs by remember { mutableStateOf(store.pcs()) }
@@ -137,6 +137,8 @@ fun SyncScreen(onClose: () -> Unit) {
                         )
                     }
                     val busy = ui.phase == SyncPhase.COMPARING || ui.phase == SyncPhase.MOVING
+                    NeonButton("REMOTE", { onRemote(pc) })
+                    Spacer(Modifier.width(6.dp))
                     NeonButton("SYNC", { SyncWorker.start(context, pc); }, accent = Neon.Orange, active = busy && ui.pc == pc.name)
                     Spacer(Modifier.width(6.dp))
                     NeonButton("✕", { store.forget(pc.fp); pcs = store.pcs() })

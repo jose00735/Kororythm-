@@ -44,7 +44,7 @@ import com.koro.kororythm.ui.wizards.AlbumWizardViewModel
 import com.koro.kororythm.ui.wizards.ImportViewModel
 import com.koro.kororythm.ui.wizards.ImportWizardScreen
 
-enum class Screen { PLAYER, LIBRARY, IMPORT, ALBUM, TAGS, DJ, DOWNLOADS, BULK, SYNC }
+enum class Screen { PLAYER, LIBRARY, IMPORT, ALBUM, TAGS, DJ, DOWNLOADS, BULK, SYNC, REMOTE }
 
 class MainActivity : ComponentActivity() {
 
@@ -88,6 +88,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             var screen by rememberSaveable { mutableStateOf(Screen.PLAYER) }
+            var remotePc by remember { mutableStateOf<com.koro.kororythm.sync.PairedPc?>(null) }
             var tagsReturn by rememberSaveable { mutableStateOf(Screen.PLAYER) }
             val playerState by vm.state.collectAsStateWithLifecycle()
             val openTags: (String) -> Unit = { uri -> tagVm.load(uri); tagsReturn = screen; screen = Screen.TAGS }
@@ -98,6 +99,7 @@ class MainActivity : ComponentActivity() {
             BackHandler(enabled = screen == Screen.IMPORT || screen == Screen.ALBUM) { screen = Screen.LIBRARY }
             BackHandler(enabled = screen == Screen.DJ) { screen = Screen.PLAYER }
             BackHandler(enabled = screen == Screen.SYNC) { screen = Screen.LIBRARY }
+            BackHandler(enabled = screen == Screen.REMOTE) { screen = Screen.SYNC }
             var downloadsReturn by rememberSaveable { mutableStateOf(Screen.PLAYER) }
             BackHandler(enabled = screen == Screen.DOWNLOADS) { screen = downloadsReturn }
             val openDownloads: () -> Unit = { downloadsReturn = screen; screen = Screen.DOWNLOADS }
@@ -164,7 +166,9 @@ class MainActivity : ComponentActivity() {
                         )
                         Screen.DJ -> DjScreen(djVm, vm, onClose = { screen = Screen.PLAYER })
                         Screen.BULK -> com.koro.kororythm.ui.bulk.BulkScreen(bulkVm, vm, onClose = { screen = bulkReturn })
-                        Screen.SYNC -> com.koro.kororythm.ui.sync.SyncScreen(onClose = { screen = Screen.LIBRARY })
+                        Screen.SYNC -> com.koro.kororythm.ui.sync.SyncScreen(onClose = { screen = Screen.LIBRARY }, onRemote = { remotePc = it; screen = Screen.REMOTE })
+                        Screen.REMOTE -> remotePc?.let { com.koro.kororythm.ui.sync.RemoteScreen(it, onClose = { screen = Screen.SYNC }) }
+                            ?: com.koro.kororythm.ui.sync.SyncScreen(onClose = { screen = Screen.LIBRARY }, onRemote = { remotePc = it; screen = Screen.REMOTE })
                         Screen.DOWNLOADS -> DownloadsScreen(downloadsVm, vm, onClose = { screen = downloadsReturn }, upgrade = upgradeVm)
                         Screen.ALBUM -> AlbumWizardScreen(
                             albumVm,

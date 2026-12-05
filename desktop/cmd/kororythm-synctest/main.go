@@ -37,7 +37,7 @@ func main() {
 	lib.SetFolders([]string{music})
 	lib.Scan()
 	srv, err := syncer.New(syncer.Config{Dir: filepath.Join(tmp, "sync"), Name: "TEST-PC", Library: lib,
-		Inbox: filepath.Join(music, "Kororythm Sync"), Addr: "127.0.0.1:0"})
+		Inbox: filepath.Join(music, "Kororythm Sync"), Addr: "127.0.0.1:0", Remote: &syncer.FakeRemote{}})
 	if err != nil {
 		log.Fatal(err)
 	}

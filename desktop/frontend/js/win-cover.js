@@ -19,7 +19,6 @@ export function coverWindow(root) {
     el("span", { class: "ph-sig" }), el("span", { class: "ph-batt" }),
     iconButton("min", "Minimise", () => winOp("minimize"), "ph-wb"),
     iconButton("close", "Quit Kororythm", () => winOp("quit"), "ph-wb"));
-  dragBy(status);
 
   const backdrop = el("div", { class: "ph-backdrop" });
   const strip = el("div", { class: "ph-strip", tabindex: "0", "aria-label": "Cover flow. Arrow keys move, Enter plays" });
@@ -33,9 +32,11 @@ export function coverWindow(root) {
   const more = iconButton("list", "Library, layouts and skins", (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     contextMenu(r.left - 120, r.top - 250, [
-      { label: "Browse like an iPod (Ctrl+B)", run: () => winOp("toggle", { name: "pod" }) },
       { label: "Library window", run: () => winOp("toggle", { name: "library" }) },
       { label: "Downloads", run: () => winOp("open", { name: "downloads" }) },
+      { label: "Sync with phone", run: () => winOp("open", { name: "sync" }) },
+      { label: "DJ", run: () => winOp("open", { name: "dj" }) },
+      { label: "Lyrics", run: () => winOp("open", { name: "lyrics" }) },
       "-",
       ...[["classic", "Classic layout"], ["pod", "Pod layout"], ["prism", "Prism layout"]].map(([id, l]) => ({ label: l, run: () => cmd("layout", { name: id }) })),
       "-",
@@ -55,7 +56,7 @@ export function coverWindow(root) {
       el("div", { class: "ph-upnext-label" }, "UP NEXT"), upnext),
     el("div", { class: "ph-notch" }));
   const phone = el("div", { class: "phone" }, el("span", { class: "ph-btn b1" }), el("span", { class: "ph-btn b2" }), el("span", { class: "ph-btn b3" }), screen);
-  dragBy(phone);
+  dragBy(phone, ".ph-strip, .ph-upnext, .ph-transport, .ph-times, .ph-head button");
   root.append(phone);
 
   // ---- cover flow ----
@@ -118,14 +119,37 @@ export function coverWindow(root) {
     requestAnimationFrame(loop);
   })(performance.now());
 
-  // Swipe / fling the strip with the mouse.
-  let sx = 0, spos = 0, samples = [];
+  // Swipe / fling the strip with the mouse. Nothing moves until the button is down and
+  // the pointer has travelled a few pixels, so a plain click still picks a cover, and the
+  // drag always ends when the button comes up (even outside the window).
+  let sx = 0, spos = 0, samples = [], down = false;
+  function endDrag(e, commit) {
+    if (!down) return;
+    down = false;
+    const was = dragging;
+    dragging = false;
+    if (strip.hasPointerCapture?.(e.pointerId)) strip.releasePointerCapture(e.pointerId);
+    if (!was) return; // a click; the cover's own handler runs
+    if (!commit || !st?.queue?.length) { pos = spos; return; }
+    const [t0, p0] = samples[0], [t1, p1] = samples[samples.length - 1];
+    vel = t1 > t0 ? ((p1 - p0) / (t1 - t0)) * 1000 : 0;
+    const to = Math.max(0, Math.min(st.queue.length - 1, Math.round(pos + vel * 0.22)));
+    target = to;
+    if (to !== st.cur) cmd("playAt", { i: to });
+  }
   strip.addEventListener("pointerdown", (e) => {
-    dragging = true; sx = e.clientX; spos = pos; samples = [[performance.now(), pos]];
-    strip.setPointerCapture(e.pointerId);
+    if (e.button !== 0) return;
+    down = true; dragging = false; sx = e.clientX; spos = pos; samples = [[performance.now(), pos]];
   });
   strip.addEventListener("pointermove", (e) => {
-    if (!dragging || !st?.queue?.length) return;
+    if (!down) return;
+    if (e.buttons === 0) { endDrag(e, true); return; } // the button came up somewhere we didn't hear
+    if (!st?.queue?.length) return;
+    if (!dragging) {
+      if (Math.abs(e.clientX - sx) < 6) return;
+      dragging = true;
+      strip.setPointerCapture(e.pointerId);
+    }
     const step = strip.clientWidth * 0.62 * STEP;
     let p = spos - (e.clientX - sx) / step;
     const n = st.queue.length - 1;
@@ -133,17 +157,12 @@ export function coverWindow(root) {
     pos = p;
     samples.push([performance.now(), pos]); if (samples.length > 6) samples.shift();
   });
-  strip.addEventListener("pointerup", (e) => {
-    if (!dragging) return;
-    dragging = false;
-    const moved = Math.abs(e.clientX - sx) > 6;
-    const [t0, p0] = samples[0], [t1, p1] = samples[samples.length - 1];
-    vel = t1 > t0 ? ((p1 - p0) / (t1 - t0)) * 1000 : 0;
-    if (!moved) { pos = spos; return; } // a click; the cover's own handler runs
-    const to = Math.max(0, Math.min(st.queue.length - 1, Math.round(pos + vel * 0.22)));
-    target = to;
-    if (to !== st.cur) cmd("playAt", { i: to });
-  });
+  strip.addEventListener("pointerup", (e) => endDrag(e, true));
+  strip.addEventListener("pointercancel", (e) => endDrag(e, false));
+  strip.addEventListener("lostpointercapture", (e) => { if (dragging) endDrag(e, true); });
+  addEventListener("blur", () => { if (down) { down = false; dragging = false; pos = spos; } });
+  // a drag that just ended must not also count as a click on the cover under the pointer
+  strip.addEventListener("click", (e) => { if (Math.abs(e.clientX - sx) >= 6) e.stopPropagation(); }, true);
   strip.addEventListener("wheel", (e) => {
     e.preventDefault();
     if (!st?.queue?.length) return;

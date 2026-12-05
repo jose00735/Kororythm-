@@ -41,7 +41,7 @@ type win struct {
 }
 
 // Layouts say which windows belong to which layout. Windows not listed (the
-// library, downloads, and the iPod browser) can float over any layout.
+// library, downloads, sync) can float over any layout.
 var Layouts = map[string][]string{
 	"classic": {"player", "eq", "playlist"},
 	"pod":     {"pod"},
@@ -184,8 +184,7 @@ func (m *Manager) visible(name string) bool {
 		return true
 	}
 	if o := owner(name); o != "" && o != m.layout {
-		// The iPod window doubles as a library browser over the other layouts.
-		return name == "pod" && w.open
+		return false // a layout's own windows only show in that layout
 	}
 	return w.open
 }
@@ -201,10 +200,8 @@ func (m *Manager) SetLayout(l string) {
 		return
 	}
 	m.layout = l
-	if w := m.wins["pod"]; w != nil && l == "pod" {
-		w.open = true
-	} else if w != nil {
-		w.open = false // the browser closes when leaving the iPod layout
+	if w := m.wins["pod"]; w != nil {
+		w.open = l == "pod"
 	}
 	m.mu.Unlock()
 	m.ApplyAll()
