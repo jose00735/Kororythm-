@@ -11,6 +11,9 @@ Unicode true
 !ifndef EXE
   !define EXE "target\x86_64-pc-windows-gnu\release\skinlab.exe"
 !endif
+!ifndef EXE32
+  !define EXE32 "target\i686-pc-windows-gnu\release\skinlab.exe"
+!endif
 !ifndef OUT
   !define OUT "Kororythm-SkinLab-${VERSION}-Setup.exe"
 !endif
@@ -52,6 +55,8 @@ Section "SkinLab" SecMain
   SectionIn RO
   SetOutPath "$INSTDIR"
   File "/oname=skinlab.exe" "${EXE}"
+  ; records visualizations from a 32-bit Windows 7 (its plug-ins are 32-bit DLLs)
+  File "/oname=skinlab-x86.exe" "${EXE32}"
   File "/oname=README.txt" "README.txt"
   CreateShortCut "$SMPROGRAMS\Kororythm SkinLab.lnk" "$INSTDIR\skinlab.exe"
   CreateShortCut "$DESKTOP\Kororythm SkinLab.lnk" "$INSTDIR\skinlab.exe"
@@ -70,6 +75,7 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\Kororythm SkinLab.lnk"
   Delete "$DESKTOP\Kororythm SkinLab.lnk"
   Delete "$INSTDIR\skinlab.exe"
+  Delete "$INSTDIR\skinlab-x86.exe"
   Delete "$INSTDIR\README.txt"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"

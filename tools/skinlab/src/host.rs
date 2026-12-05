@@ -55,13 +55,6 @@ mod win {
         })
     }
 
-    /// The PE header's machine field: 0x14c is a 32-bit x86 DLL.
-    fn pe_is_32bit(dll: &std::path::Path) -> bool {
-        let Ok(b) = std::fs::read(dll) else { return false };
-        let Some(off) = b.get(0x3c..0x40).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]) as usize) else { return false };
-        b.get(off + 4..off + 6).map(|m| u16::from_le_bytes([m[0], m[1]]) == 0x14c).unwrap_or(false)
-    }
-
     type GetClassObject = unsafe extern "system" fn(*const GUID, *const GUID, *mut *mut c_void) -> HRESULT;
 
     const EFFECT_WINDOWEDONLY: u32 = 0x0000_0008;
@@ -88,8 +81,9 @@ mod win {
             let mut tried = vec![];
             for dll in &a.dlls {
                 let short = dll.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-                if pe_is_32bit(dll) {
-                    tried.push(format!("{short} is 32-bit (this recorder is 64-bit)"));
+                let me32 = cfg!(target_pointer_width = "32");
+                if crate::vis::is_32bit(dll) != me32 {
+                    tried.push(format!("{short} is {}-bit (this recorder is {}-bit)", if me32 { 64 } else { 32 }, if me32 { 32 } else { 64 }));
                     continue;
                 }
                 let lib = match LoadLibraryExW(&HSTRING::from(dll.as_os_str()), None, LOAD_WITH_ALTERED_SEARCH_PATH) {

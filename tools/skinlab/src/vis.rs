@@ -297,50 +297,73 @@ pub fn visualizations(p: &Project, m: &mut Manifest, r: &Reporter, opt: &RecordO
         let dir = p.out.join("visualizations").join(sanitize(&v.name));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir)?;
-        let mut cmd = download::command(&me);
-        cmd.arg("host-vis");
-        if v.candidates.is_empty() {
-            cmd.arg("--dll").arg(p.abs(&v.copied));
+        // A plug-in only loads into a process of its own kind: 32-bit DLLs (a 32-bit
+        // Windows 7) go to the 32-bit recorder installed next to this program.
+        let all: Vec<PathBuf> = if v.candidates.is_empty() { vec![p.abs(&v.copied)] } else { v.candidates.iter().map(|c| p.abs(c)).collect() };
+        let (dll32, dll64): (Vec<PathBuf>, Vec<PathBuf>) = all.into_iter().partition(|d| is_32bit(d));
+        let host32 = me.with_file_name("skinlab-x86.exe");
+        let mut groups: Vec<(PathBuf, Vec<PathBuf>)> = vec![];
+        if !dll64.is_empty() {
+            groups.push((me.clone(), dll64));
         }
-        for c in &v.candidates {
-            cmd.arg("--dll").arg(p.abs(c));
+        if !dll32.is_empty() {
+            groups.push((if cfg!(target_pointer_width = "32") { me.clone() } else { host32.clone() }, dll32));
         }
-        cmd.arg("--clsid").arg(&v.clsid).arg("--out").arg(&dir)
-            .arg("--seconds").arg(opt.seconds.to_string()).arg("--size").arg(format!("{}x{}", opt.width, opt.height));
-        if let Some(s) = &sys32 {
-            cmd.arg("--deps").arg(s);
-        }
-        if let Some(song) = &opt.song {
-            cmd.arg("--song").arg(song);
-        }
-        let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
-        let out = child.stdout.take().unwrap();
         let mut presets = vec![];
-        for line in BufReader::new(out).lines().map_while(Result::ok) {
-            if let Some(rest) = line.strip_prefix("preset ") {
-                presets.push(rest.to_string());
-                r.log(format!("    recording preset “{rest}”"));
-            } else if let Some(dll) = line.strip_prefix("note made by ") {
-                v.copied = p.rel(&bin.join(dll));
-                r.log(format!("    drawn by {dll}"));
-            } else if let Some(rest) = line.strip_prefix("note ") {
-                r.log(format!("    {rest}"));
+        let mut errors = vec![];
+        let mut ok = false;
+        for (host, dlls) in groups {
+            if !host.exists() {
+                errors.push(format!("the 32-bit recorder ({}) is missing: reinstall SkinLab", host.display()));
+                continue;
             }
-            if r.cancelled() {
-                let _ = child.kill();
+            let mut cmd = download::command(&host);
+            cmd.arg("host-vis");
+            for d in &dlls {
+                cmd.arg("--dll").arg(d);
             }
+            cmd.arg("--clsid").arg(&v.clsid).arg("--out").arg(&dir)
+                .arg("--seconds").arg(opt.seconds.to_string()).arg("--size").arg(format!("{}x{}", opt.width, opt.height));
+            if let Some(s) = &sys32 {
+                cmd.arg("--deps").arg(s);
+            }
+            if let Some(song) = &opt.song {
+                cmd.arg("--song").arg(song);
+            }
+            let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+            let out = child.stdout.take().unwrap();
+            presets.clear();
+            for line in BufReader::new(out).lines().map_while(Result::ok) {
+                if let Some(rest) = line.strip_prefix("preset ") {
+                    presets.push(rest.to_string());
+                    r.log(format!("    recording preset “{rest}”"));
+                } else if let Some(dll) = line.strip_prefix("note made by ") {
+                    v.copied = p.rel(&bin.join(dll));
+                    r.log(format!("    drawn by {dll}"));
+                } else if let Some(rest) = line.strip_prefix("note ") {
+                    r.log(format!("    {rest}"));
+                }
+                if r.cancelled() {
+                    let _ = child.kill();
+                }
+            }
+            let status = child.wait()?;
+            let mut err = String::new();
+            if let Some(mut e) = child.stderr.take() {
+                use std::io::Read;
+                let _ = e.read_to_string(&mut err);
+            }
+            if status.success() {
+                ok = true;
+                break;
+            }
+            errors.push(err.lines().last().map(String::from).unwrap_or_else(|| format!("the recorder stopped ({status})")));
         }
-        let status = child.wait()?;
-        let mut err = String::new();
-        if let Some(mut e) = child.stderr.take() {
-            use std::io::Read;
-            let _ = e.read_to_string(&mut err);
-        }
-        v.presets = presets.clone();
-        if !status.success() {
-            v.error = format!("couldn't be hosted on this Windows: {}", err.lines().last().unwrap_or("it crashed"));
+        if !ok {
+            v.error = format!("couldn't be hosted on this Windows: {}", errors.join("; "));
             r.log(format!("  {}: {}", v.name, v.error));
         }
+        v.presets = presets.clone();
         // Encode each preset's frames into a video, keep one still as a poster.
         for (k, title) in presets.iter().enumerate() {
             let frames = dir.join(format!("{k:02}"));
@@ -370,6 +393,13 @@ pub fn visualizations(p: &Project, m: &mut Manifest, r: &Reporter, opt: &RecordO
     m.visualizations = found;
     m.mark(Step::Visualizations, format!("{} visualization(s), {n} recording(s)", m.visualizations.len()));
     Ok(())
+}
+
+/// The PE header's machine field says 0x14c for a 32-bit x86 DLL.
+pub fn is_32bit(dll: &Path) -> bool {
+    let Ok(b) = std::fs::read(dll) else { return false };
+    let Some(off) = b.get(0x3c..0x40).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]) as usize) else { return false };
+    b.get(off + 4..off + 6).map(|m| u16::from_le_bytes([m[0], m[1]]) == 0x14c).unwrap_or(false)
 }
 
 pub fn sanitize(s: &str) -> String {
