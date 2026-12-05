@@ -8,48 +8,136 @@ use crate::project::*;
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
-const SCRIPT: &str = r#"// Exports decompiled functions, strings and imports. Written by Kororythm SkinLab.
+const SCRIPT: &str = r#"// Exports decompiled functions, strings, calls and tables. Written by Kororythm SkinLab.
+// Arguments: <output folder> [class ids, comma separated]
+// A big DLL (the player itself) is exported in focus: only the code around the given
+// class ids and around anything named like a visualization, not the whole program.
 // @category SkinLab
 import ghidra.app.script.GhidraScript;
 import ghidra.app.decompiler.*;
+import ghidra.program.model.address.*;
 import ghidra.program.model.listing.*;
+import ghidra.program.model.mem.*;
 import ghidra.program.model.symbol.*;
-import ghidra.program.model.data.StringDataInstance;
 import java.io.*;
+import java.util.*;
+import java.util.regex.*;
 
 public class SkinLabExport extends GhidraScript {
+    FunctionManager fm;
+    ReferenceManager rm;
+    Memory mem;
+
+    static byte[] guid(String g) {
+        String h = g.replaceAll("[^0-9A-Fa-f]", "");
+        if (h.length() != 32) return null;
+        int[] order = {3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15};
+        byte[] b = new byte[16];
+        for (int k = 0; k < 16; k++) b[k] = (byte) Integer.parseInt(h.substring(order[k] * 2, order[k] * 2 + 2), 16);
+        return b;
+    }
+
+    // Functions whose entry points sit in a table around this address (a vtable, or a
+    // {class id, create function} table).
+    void tableNear(Address at, int before, int after, Collection<Function> out) {
+        int ps = currentProgram.getDefaultPointerSize();
+        for (int o = -before; o <= after; o += ps) {
+            try {
+                Address p = at.add(o);
+                long v = ps == 8 ? mem.getLong(p) : (mem.getInt(p) & 0xffffffffL);
+                Address t = at.getAddressSpace().getAddress(v);
+                Function f = fm.getFunctionAt(t);
+                if (f != null) out.add(f);
+            } catch (Exception e) { }
+        }
+    }
+
+    Set<Function> focus(String[] ids, PrintWriter log) throws Exception {
+        Set<Function> seeds = new LinkedHashSet<>();
+        for (String id : ids) {
+            byte[] b = guid(id);
+            if (b == null) continue;
+            Address a = mem.getMinAddress();
+            while (a != null && !monitor.isCancelled()) {
+                a = mem.findBytes(a, b, null, true, monitor);
+                if (a == null) break;
+                log.println("class id " + id + " at " + a);
+                for (Reference r : rm.getReferencesTo(a)) {
+                    Function f = fm.getFunctionContaining(r.getFromAddress());
+                    if (f != null) { seeds.add(f); log.println("  used by " + f.getName(true)); }
+                    else tableNear(r.getFromAddress(), 16, 32, seeds);
+                }
+                tableNear(a.add(16), 0, 16, seeds); // {clsid, create} entries
+                a = a.add(1);
+            }
+        }
+        Pattern named = Pattern.compile("(?i)(bars|wave|battery|spectrum|scope|visuali|effect|ocean|firestorm|plenoptic)");
+        for (Function f : fm.getFunctions(true)) {
+            if (named.matcher(f.getName(true)).find()) seeds.add(f);
+        }
+        log.println(seeds.size() + " starting functions");
+        // Grow: what they call, and the methods of the objects they build (vtables they reference).
+        Set<Function> keep = new LinkedHashSet<>(seeds);
+        Set<Function> frontier = new LinkedHashSet<>(seeds);
+        for (int depth = 0; depth < 4 && keep.size() < 4000; depth++) {
+            Set<Function> next = new LinkedHashSet<>();
+            for (Function f : frontier) {
+                for (Function g : f.getCalledFunctions(monitor)) if (!g.isExternal() && !g.isThunk()) next.add(g);
+                for (Address x : f.getBody().getAddresses(true)) {
+                    for (Reference r : rm.getReferencesFrom(x)) {
+                        if (r.getReferenceType().isData()) tableNear(r.getToAddress(), 0, 64 * currentProgram.getDefaultPointerSize(), next);
+                    }
+                }
+            }
+            next.removeAll(keep);
+            keep.addAll(next);
+            frontier = next;
+            log.println("depth " + (depth + 1) + ": " + keep.size() + " functions");
+        }
+        return keep;
+    }
+
     @Override
     public void run() throws Exception {
         String[] args = getScriptArgs();
         File dir = new File(args.length > 0 ? args[0] : ".");
         dir.mkdirs();
+        fm = currentProgram.getFunctionManager();
+        rm = currentProgram.getReferenceManager();
+        mem = currentProgram.getMemory();
+        Collection<Function> funcs = new ArrayList<>();
+        try (PrintWriter log = new PrintWriter(new File(dir, "focus.txt"), "UTF-8")) {
+            boolean big = fm.getFunctionCount() > 5000 && args.length > 1;
+            if (big) {
+                funcs = focus(args[1].split(","), log);
+                log.println("big file: exporting " + funcs.size() + " of " + fm.getFunctionCount() + " functions");
+            } else {
+                funcs = new ArrayList<>();
+                for (Function f : fm.getFunctions(true)) funcs.add(f);
+                log.println("exporting all " + funcs.size() + " functions");
+            }
+        }
         DecompInterface d = new DecompInterface();
         d.openProgram(currentProgram);
         try (PrintWriter c = new PrintWriter(new File(dir, "functions.c"), "UTF-8")) {
-            FunctionIterator it = currentProgram.getFunctionManager().getFunctions(true);
-            while (it.hasNext() && !monitor.isCancelled()) {
-                Function f = it.next();
+            for (Function f : funcs) {
+                if (monitor.isCancelled()) break;
                 DecompileResults r = d.decompileFunction(f, 60, monitor);
-                c.println("// " + f.getName() + " @ " + f.getEntryPoint());
+                c.println("// " + f.getName(true) + " @ " + f.getEntryPoint());
                 c.println(r.decompileCompleted() ? r.getDecompiledFunction().getC() : "// (not decompiled)");
+                c.flush();
             }
         }
-        try (PrintWriter s = new PrintWriter(new File(dir, "strings.txt"), "UTF-8")) {
-            for (Data data : currentProgram.getListing().getDefinedData(true)) {
-                if (data.hasStringValue()) s.println(data.getAddress() + "\t" + data.getDefaultValueRepresentation());
-            }
-        }
+        d.dispose();
         // Who calls what: finds the drawing code fast (functions calling GDI / Direct3D).
         try (PrintWriter k = new PrintWriter(new File(dir, "calls.txt"), "UTF-8")) {
-            FunctionIterator it = currentProgram.getFunctionManager().getFunctions(true);
-            while (it.hasNext() && !monitor.isCancelled()) {
-                Function f = it.next();
+            for (Function f : funcs) {
                 StringBuilder b = new StringBuilder();
                 for (Function g : f.getCalledFunctions(monitor)) {
                     if (b.length() > 0) b.append(", ");
                     b.append(g.isExternal() ? g.getParentNamespace().getName() + "!" + g.getName() : g.getName());
                 }
-                k.println(f.getName() + " @ " + f.getEntryPoint() + "\t" + b);
+                k.println(f.getName(true) + " @ " + f.getEntryPoint() + "\t" + b);
             }
         }
         // Tables (palettes, sine tables, coefficients) the drawing math reads.
@@ -59,6 +147,11 @@ public class SkinLabExport extends GhidraScript {
                 StringBuilder b = new StringBuilder();
                 for (byte x : data.getBytes()) b.append(String.format("%02x", x));
                 t.println(data.getAddress() + "\t" + data.getDataType().getName() + "\t" + b);
+            }
+        }
+        try (PrintWriter s = new PrintWriter(new File(dir, "strings.txt"), "UTF-8")) {
+            for (Data data : currentProgram.getListing().getDefinedData(true)) {
+                if (data.hasStringValue()) s.println(data.getAddress() + "\t" + data.getDefaultValueRepresentation());
             }
         }
         try (PrintWriter i = new PrintWriter(new File(dir, "imports.txt"), "UTF-8")) {
@@ -160,6 +253,28 @@ pub fn find_jdk(ghidra_root: &Path) -> Option<PathBuf> {
     ok.into_iter().map(|(_, d)| d).next()
 }
 
+/// Java heap for Ghidra: about 60% of the PC's memory, between 2 and 24 GB.
+fn ghidra_heap() -> String {
+    let total_gb = physical_memory().map(|b| b as f64 / (1u64 << 30) as f64).unwrap_or(8.0);
+    let gb = (total_gb * 0.6).floor().clamp(2.0, 24.0) as u64;
+    format!("{gb}G")
+}
+
+#[cfg(windows)]
+fn physical_memory() -> Option<u64> {
+    use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut s = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    unsafe { GlobalMemoryStatusEx(&mut s).ok()? };
+    Some(s.ullTotalPhys)
+}
+
+#[cfg(not(windows))]
+fn physical_memory() -> Option<u64> {
+    let info = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let kb: u64 = info.lines().find(|l| l.starts_with("MemTotal:"))?.split_whitespace().nth(1)?.parse().ok()?;
+    Some(kb * 1024)
+}
+
 pub fn study(p: &Project, m: &mut Manifest, r: &Reporter, ghidra_dir: Option<&Path>) -> Result<()> {
     let Some(headless) = find_ghidra(ghidra_dir) else {
         match ghidra_dir.filter(|d| !d.as_os_str().is_empty()) {
@@ -179,20 +294,22 @@ pub fn study(p: &Project, m: &mut Manifest, r: &Reporter, ghidra_dir: Option<&Pa
     let scripts = p.tools_dir().join("ghidra_scripts");
     std::fs::create_dir_all(&scripts)?;
     std::fs::write(scripts.join("SkinLabExport.java"), SCRIPT)?;
-    // Each DLL once, even when several visualizations live in it.
-    let mut dlls: Vec<(String, PathBuf)> = vec![];
+    // Each DLL once, even when several visualizations live in it, with their class ids.
+    let mut dlls: Vec<(String, PathBuf, Vec<String>)> = vec![];
     for v in m.visualizations.iter().filter(|v| !v.copied.is_empty()) {
         let f = p.abs(&v.copied);
-        match dlls.iter_mut().find(|(_, d)| *d == f) {
-            Some((n, _)) => *n = format!("{n} + {}", v.name),
-            None => dlls.push((v.name.clone(), f)),
+        match dlls.iter_mut().find(|(_, d, _)| *d == f) {
+            Some((n, _, ids)) => {
+                *n = format!("{n} + {}", v.name);
+                ids.push(v.clsid.clone());
+            }
+            None => dlls.push((v.name.clone(), f, vec![v.clsid.clone()])),
         }
     }
-    if dlls.is_empty() {
-        anyhow::bail!("No visualization DLLs yet: run step 5 first");
-    }
+    let heap = ghidra_heap();
+    r.log(format!("Ghidra may use up to {heap} of memory"));
     let mut done = 0;
-    for (i, (name, dll)) in dlls.iter().enumerate() {
+    for (i, (name, dll, ids)) in dlls.iter().enumerate() {
         if r.cancelled() {
             anyhow::bail!("stopped");
         }
@@ -201,6 +318,14 @@ pub fn study(p: &Project, m: &mut Manifest, r: &Reporter, ghidra_dir: Option<&Pa
         std::fs::create_dir_all(&out)?;
         let proj = p.tools_dir().join("ghidra_project");
         std::fs::create_dir_all(&proj)?;
+        let stamp = out.join("done.txt");
+        let key = format!("{}\n{}\n{}", dll.display(), std::fs::metadata(dll).map(|m| m.len()).unwrap_or(0), SCRIPT.len());
+        if std::fs::read_to_string(&stamp).ok().as_deref() == Some(key.as_str()) && out.join("functions.c").metadata().map(|m| m.len() > 0).unwrap_or(false) {
+            r.log(format!("  {name}: already studied ({})", out.display()));
+            done += 1;
+            continue;
+        }
+        let _ = std::fs::remove_file(&stamp);
         r.log(format!("  {name}: {}", dll.display()));
         let log_file = out.join("ghidra.log");
         let mut cmd = download::command(&headless);
@@ -213,6 +338,8 @@ pub fn study(p: &Project, m: &mut Manifest, r: &Reporter, ghidra_dir: Option<&Pa
                 cmd.env("PATH", joined);
             }
         }
+        // Ghidra's launcher reads MAXMEM for the Java heap; the default runs out on wmp.dll.
+        cmd.env("MAXMEM", &heap);
         // No keyboard: if Ghidra would ask a question (which Java?) it fails instead of waiting.
         cmd.stdin(std::process::Stdio::null());
         if let Ok(f) = std::fs::File::create(&log_file) {
@@ -225,12 +352,13 @@ pub fn study(p: &Project, m: &mut Manifest, r: &Reporter, ghidra_dir: Option<&Pa
             .arg("-import").arg(dll)
             .arg("-overwrite")
             .arg("-scriptPath").arg(&scripts)
-            .arg("-postScript").arg("SkinLabExport.java").arg(&out)
+            .arg("-postScript").arg("SkinLabExport.java").arg(&out).arg(ids.join(","))
             .arg("-deleteProject")
             .status()
             .context("couldn't start Ghidra")?;
-        if status.success() && out.join("functions.c").exists() {
+        if status.success() && out.join("functions.c").metadata().map(|m| m.len() > 0).unwrap_or(false) {
             done += 1;
+            let _ = std::fs::write(&stamp, &key);
             r.log(format!("    notes in {}", out.display()));
         } else {
             let tail: Vec<String> = std::fs::read_to_string(&log_file).unwrap_or_default().lines().filter(|l| !l.trim().is_empty()).map(String::from).collect();

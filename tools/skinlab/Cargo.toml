@@ -1,6 +1,6 @@
 [package]
 name = "skinlab"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2024"
 rust-version = "1.89"
 description = "Kororythm SkinLab: gathers Windows Media Player 12's textures and visualizations from a Windows 7 volume, step by step."
@@ -22,7 +22,7 @@ memchr = "2"
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
   "Win32_Foundation", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_Graphics_Gdi",
-  "Win32_Media_MediaPlayer", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Ole", "Win32_System_Variant",
+  "Win32_Media_MediaPlayer", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Ole", "Win32_System_Variant", "Win32_System_SystemInformation",
 ] }
 windows-core = "0.62"
 
