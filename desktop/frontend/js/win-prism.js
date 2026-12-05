@@ -57,6 +57,7 @@ export function prismWindow(root) {
       { label: "Settings…", run: () => go("settings") },
     ],
     Help: () => [
+      { label: "Kororythm Help & what's new  (F1)", run: () => winOp("open", { name: "help" }) },
       { label: "Keyboard: Space play/pause · Ctrl+L library · Ctrl+Y sync · Ctrl+1–4 layouts", run: () => {} },
       { label: "About Kororythm", run: async () => { const a = await api("about"); ask(`Kororythm for Windows ${a.version}\nFLAC and MP3 player · GPL-3.0`, { ok: "OK" }); } },
     ],

@@ -91,7 +91,7 @@ class LayoutHooks(
 @Composable
 fun LayoutTopBar(hooks: LayoutHooks, modifier: Modifier = Modifier, ink: Color = Neon.Ink) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(28.dp)) { drawParrot(androidx.compose.ui.geometry.Offset.Zero, size.minDimension) }
+        Canvas(Modifier.size(28.dp).clickable(onClickLabel = "Help") { com.koro.kororythm.ui.help.HelpNav.open() }) { drawParrot(androidx.compose.ui.geometry.Offset.Zero, size.minDimension) }
         Spacer(Modifier.width(8.dp))
         NeonText("KORORYTHM", Modifier.weight(1f), size = 13.sp, weight = FontWeight.Bold, spacing = 4.sp, color = ink)
         NeonButton("STYLE", { StyleSheetState.open = true })

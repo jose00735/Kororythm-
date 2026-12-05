@@ -32,6 +32,7 @@ export function coverWindow(root) {
   const more = iconButton("list", "Library, layouts and skins", (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     contextMenu(r.left - 120, r.top - 250, [
+      { label: "Help & what's new (F1)", run: () => winOp("open", { name: "help" }) },
       { label: "Library window", run: () => winOp("toggle", { name: "library" }) },
       { label: "Downloads", run: () => winOp("open", { name: "downloads" }) },
       { label: "Sync with phone", run: () => winOp("open", { name: "sync" }) },

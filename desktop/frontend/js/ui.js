@@ -112,6 +112,8 @@ export function titleBar(title, { closable = true } = {}) {
   logo.addEventListener("click", () => {
     const r = logo.getBoundingClientRect();
     contextMenu(r.left, r.bottom + 2, [
+      { label: "Help & what's new  (F1)", run: () => winOp("open", { name: "help" }) },
+      "-",
       ...[["classic", "Classic"], ["pod", "Pod"], ["prism", "Prism"], ["cover", "Cover Stage"]].map(([id, n], i) => ({ label: `Layout: ${n}  (Ctrl+${i + 1})`, run: () => cmdLayout(id) })),
       "-",
       ...[["neon", "Neon"], ["hifi", "HiFi"], ["pod", "Pod"], ["chrome", "Chrome Deck"]].map(([id, n]) => ({ label: `Skin: ${n}`, run: () => api("cmd", { op: "skin", name: id }) })),

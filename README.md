@@ -42,6 +42,8 @@ Develop: `cd desktop && go test ./...`; `go run ./cmd/kororythm-dev -music <fold
 
 **New in 2.3**
 
+- **Help inside the app** (2.3.1): press F1 or open the parrot menu ▸ *Help & what's new*. It lists every feature with where to find it and a button that takes you there, and it opens by itself after each update.
+
 - **DJ window** (Ctrl+J or **DJ** on the player). This is the Android DJ deck:
   - Transitions: cut, crossfade, echo out, filter sweep, vinyl brake, rewind and scratch, with a length setting and auto-mix. Next uses the chosen transition.
   - Tempo ±8 % with key lock.
@@ -70,6 +72,8 @@ Develop: `cd desktop && go test ./...`; `go run ./cmd/kororythm-dev -music <fold
 - **Selective sync (2.2):** everything, or only chosen PC playlists. A storage bar sets how much space to keep free on the phone, and songs that don't fit wait for the next sync. Hi-res FLAC can arrive as 16-bit FLAC (converted on the PC with ffmpeg). The phone can also sync by itself on Wi-Fi while charging.
 
 ## New in v2.3 (Android) — remote for the PC
+
+**Help inside the app** (2.3.1): tap the parrot at the top-left of the player, or *STYLE ▸ HELP & WHAT'S NEW*. It lists every feature with where to find it and a button that takes you there, and it opens by itself after an update.
 
 *LIBRARY ▸ ⇅ ▸ REMOTE* on a paired PC turns the phone into a remote for the PC's music. It shows what's playing with its cover and a live seek bar, and has play/pause/skip, volume, shuffle and repeat, the PC's queue (tap a song to jump to it), and search and playlists to play now, play next or add to the end. The click-wheel browse button outside the Pod layout is gone: the iPod menus are only in the Pod layout.
 

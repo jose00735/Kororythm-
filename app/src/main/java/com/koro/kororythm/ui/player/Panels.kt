@@ -402,7 +402,7 @@ private fun QueueRow(st: PlayerUiState, vm: PlayerActions, i: Int, t: com.koro.k
 fun Header(output: OutputDevice, modifier: Modifier = Modifier, onOpenLibrary: () -> Unit = {}) {
     // STYLE opens the skin and layout chooser; the choice is remembered.
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(34.dp)) { drawParrot(Offset.Zero, size.minDimension) }
+        Canvas(Modifier.size(34.dp).clickable(onClickLabel = "Help") { com.koro.kororythm.ui.help.HelpNav.open() }) { drawParrot(Offset.Zero, size.minDimension) }
         Spacer(Modifier.width(8.dp))
         NeonText("KORORYTHM", Modifier.weight(1f).padding(end = 6.dp), size = 16.sp, weight = FontWeight.Bold, spacing = 4.sp)
         // Lit when the DAC is really getting untouched audio; dim when it could (switch it on in DJ ▸ Sound).

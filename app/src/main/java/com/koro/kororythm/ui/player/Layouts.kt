@@ -111,6 +111,8 @@ fun StyleSheet() {
             }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                com.koro.kororythm.ui.skin.NeonButton("HELP & WHAT'S NEW", { StyleSheetState.open = false; com.koro.kororythm.ui.help.HelpNav.open() })
+                Spacer(Modifier.width(8.dp))
                 com.koro.kororythm.ui.skin.NeonButton("DONE", { StyleSheetState.open = false }, accent = Neon.Orange, active = true)
             }
         }

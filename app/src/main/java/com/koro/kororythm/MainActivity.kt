@@ -44,7 +44,7 @@ import com.koro.kororythm.ui.wizards.AlbumWizardViewModel
 import com.koro.kororythm.ui.wizards.ImportViewModel
 import com.koro.kororythm.ui.wizards.ImportWizardScreen
 
-enum class Screen { PLAYER, LIBRARY, IMPORT, ALBUM, TAGS, DJ, DOWNLOADS, BULK, SYNC, REMOTE }
+enum class Screen { PLAYER, LIBRARY, IMPORT, ALBUM, TAGS, DJ, DOWNLOADS, BULK, SYNC, REMOTE, HELP }
 
 class MainActivity : ComponentActivity() {
 
@@ -89,6 +89,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             var screen by rememberSaveable { mutableStateOf(Screen.PLAYER) }
             var remotePc by remember { mutableStateOf<com.koro.kororythm.sync.PairedPc?>(null) }
+            var helpReturn by remember { mutableStateOf(Screen.PLAYER) }
+            val helpNav = com.koro.kororythm.ui.help.HelpNav
+            LaunchedEffect(helpNav.requests) { if (helpNav.requests > 0 && screen != Screen.HELP) { helpReturn = screen; screen = Screen.HELP } }
+            val firstRun = androidx.compose.ui.platform.LocalContext.current
+            LaunchedEffect(Unit) { if (helpNav.firstRunOfVersion(firstRun)) helpNav.open(whatsNew = true) }
+            BackHandler(enabled = screen == Screen.HELP) { screen = helpReturn }
             var tagsReturn by rememberSaveable { mutableStateOf(Screen.PLAYER) }
             val playerState by vm.state.collectAsStateWithLifecycle()
             val openTags: (String) -> Unit = { uri -> tagVm.load(uri); tagsReturn = screen; screen = Screen.TAGS }
@@ -166,6 +172,23 @@ class MainActivity : ComponentActivity() {
                         )
                         Screen.DJ -> DjScreen(djVm, vm, onClose = { screen = Screen.PLAYER })
                         Screen.BULK -> com.koro.kororythm.ui.bulk.BulkScreen(bulkVm, vm, onClose = { screen = bulkReturn })
+                        Screen.HELP -> com.koro.kororythm.ui.help.HelpScreen(
+                            onClose = { screen = helpReturn },
+                            startOnWhatsNew = helpNav.whatsNew,
+                            onGo = { g ->
+                                when (g) {
+                                    com.koro.kororythm.ui.help.HelpGo.PLAYER -> screen = Screen.PLAYER
+                                    com.koro.kororythm.ui.help.HelpGo.LIBRARY -> screen = Screen.LIBRARY
+                                    com.koro.kororythm.ui.help.HelpGo.STYLE -> { screen = Screen.PLAYER; com.koro.kororythm.ui.player.StyleSheetState.open = true }
+                                    com.koro.kororythm.ui.help.HelpGo.DJ -> screen = Screen.DJ
+                                    com.koro.kororythm.ui.help.HelpGo.LYRICS -> { screen = Screen.PLAYER; openLyrics(null) }
+                                    com.koro.kororythm.ui.help.HelpGo.IMPORT -> { importVm.restart(); screen = Screen.IMPORT }
+                                    com.koro.kororythm.ui.help.HelpGo.ALBUM -> { albumVm.startOver(); screen = Screen.ALBUM }
+                                    com.koro.kororythm.ui.help.HelpGo.DOWNLOADS -> { screen = Screen.PLAYER; openDownloads() }
+                                    com.koro.kororythm.ui.help.HelpGo.SYNC -> screen = Screen.SYNC
+                                }
+                            },
+                        )
                         Screen.SYNC -> com.koro.kororythm.ui.sync.SyncScreen(onClose = { screen = Screen.LIBRARY }, onRemote = { remotePc = it; screen = Screen.REMOTE })
                         Screen.REMOTE -> remotePc?.let { com.koro.kororythm.ui.sync.RemoteScreen(it, onClose = { screen = Screen.SYNC }) }
                             ?: com.koro.kororythm.ui.sync.SyncScreen(onClose = { screen = Screen.LIBRARY }, onRemote = { remotePc = it; screen = Screen.REMOTE })

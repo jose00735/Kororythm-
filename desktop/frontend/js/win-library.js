@@ -280,7 +280,8 @@ export function createBrowser({ main, crumbs, onSection = () => {} }) {
           el("input", { type: "checkbox", checked: !!st?.alwaysOnTop, onchange: (e) => cmd("alwaysTop", { on: e.target.checked }) }),
           "Keep Kororythm's windows above other windows")),
       el("section", { class: "set" }, el("h3", { class: "lib-h" }, "About"),
-        el("p", { class: "muted" }, `Kororythm for Windows ${about.version} · GPL-3.0`)),
+        el("p", { class: "muted" }, `Kororythm for Windows ${about.version} · GPL-3.0`),
+        el("div", { class: "set-row" }, textButton("HELP & WHAT'S NEW", "Where everything is (F1)", () => winOp("open", { name: "help" }), "accent"))),
     );
   }
 

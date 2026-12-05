@@ -1,0 +1,67 @@
+// Help window (F1): what's new in this version, and where every feature lives, with a
+// button that takes you straight there. Opens by itself once after an update.
+import { el, textButton, titleBar, resizeGrip } from "./ui.js";
+import { api, cmd, winOp } from "./bridge.js";
+
+const open = (name) => () => winOp("open", { name });
+const layout = (name) => () => cmd("layout", { name });
+
+// Each topic: where it is, what to do, and an action that goes there.
+const TOPICS = [
+  { t: "Add your music", tags: "folder library start setup", where: "LIB on the player ▸ Settings ▸ Music folders", steps: ["Press ADD FOLDER… and pick the folder with your FLAC and MP3 files.", "Kororythm watches it and adds new songs by itself. RESCAN reads everything again."], go: ["OPEN LIBRARY", open("library")] },
+  { t: "Play, queue and playlists", tags: "queue play next add to end playlist", where: "Library window (LIB or Ctrl+L)", steps: ["Double-click a song to play it with the rest of the list.", "Right-click a song: Play next, Add to end of queue, Add to playlist…, Lyrics…", "Playlist window (PL): drag to reorder, SAVE turns the queue into a playlist."], go: ["OPEN LIBRARY", open("library")] },
+  { t: "Layouts and skins", tags: "classic pod prism cover stage skin neon hifi chrome look", where: "The parrot at the top-left of any window, or Ctrl+1 … Ctrl+4", steps: ["Classic: floating Winamp windows. Click any of them and all come to the front.", "Pod: an iPod with a click wheel (drag round it, Enter = centre, Esc = MENU).", "Prism: a Windows 7-style player with menus and a light show.", "Cover Stage: a phone with cover flow — swipe or scroll the covers, click one to play it.", "Skins: Neon, HiFi, Pod, Chrome Deck (same parrot menu, or Settings)."], go: ["CLASSIC", layout("classic")] },
+  { t: "Equalizer", tags: "eq bass boost preset", where: "EQ on the player (Prism: Tools ▸ Equalizer…)", steps: ["Drag the 10 bands and the preamp; PRESETS has ready curves; BOOST adds fuller bass and treble."], go: ["OPEN EQ", open("eq")] },
+  { t: "DJ: transitions, tempo, effects, hot cues", tags: "dj crossfade transition scratch rewind tempo key lock bpm effects echo flanger gate filter cue analysis levelling", where: "DJ on the player, Ctrl+J, or the parrot menu ▸ DJ", steps: ["NEXT SONG: pick how Next changes songs (crossfade, echo out, vinyl brake, rewind, scratch…). Auto-mix does it by itself near the end.", "TEMPO: ±8 %; KEY LOCK keeps the pitch.", "EFFECTS: tap a pad to turn it on; drag FILTER left for low-pass, right for high-pass (double-click resets).", "HOT CUES: click an empty letter to save the spot, click again to jump, right-click to clear.", "ANALYSIS measures BPM and loudness; Volume levelling evens out loud songs."], go: ["OPEN DJ", open("dj")] },
+  { t: "Lyrics", tags: "lyrics lrc lrclib karaoke synced save", where: "LYR on the player, Ctrl+K, the parrot menu ▸ Lyrics, or right-click a song ▸ Lyrics…", steps: ["The playing song's lyrics show by themselves (searched once on LRCLIB if the file has none).", "FIND LYRICS searches again; SAVE INTO FILE writes them into the FLAC / MP3 so every player sees them.", "Synced lyrics light up line by line — click a line to jump there."], go: ["OPEN LYRICS", open("lyrics")] },
+  { t: "Pair your phone and sync", tags: "phone android sync pair code wifi cable usb itunes", where: "SYNC on the player, Ctrl+Y, Settings ▸ Phone, or the tray icon ▸ Sync with phone", steps: ["Press PAIR A PHONE: a 6-digit code appears.", "On the phone: LIBRARY ▸ ⇅ ▸ pick this PC ▸ type the code. Allow Kororythm in the Windows firewall if asked.", "After that, SYNC on the phone copies songs both ways, playlists and play counts.", "No Wi-Fi? Turn on USB tethering on the phone, or press USE USB CABLE here (needs USB debugging on the phone)."], go: ["OPEN SYNC", open("sync")] },
+  { t: "Use your phone as a remote", tags: "remote control phone youtube tv", where: "On the phone: LIBRARY ▸ ⇅ ▸ REMOTE (next to your paired PC)", steps: ["Pair once (see above). Then the phone shows what this PC plays and controls it: play/pause, skip, seek, volume, queue, search and playlists."], go: ["OPEN SYNC", open("sync")] },
+  { t: "Download music", tags: "download youtube yt-dlp link mp3", where: "Parrot menu ▸ Downloads, Ctrl+D (Prism: File ▸ Downloads…)", steps: ["Paste a link, press FETCH, pick the songs, choose MP3 V0 or 320 and DOWNLOAD.", "Files land in Music\\Kororythm Downloads and appear in the library by themselves."], go: ["OPEN DOWNLOADS", open("downloads")] },
+  { t: "Keyboard", tags: "shortcuts keys hotkeys", where: "Any window", steps: ["Space play/pause · F1 this help · Ctrl+L library · Ctrl+J DJ · Ctrl+K lyrics · Ctrl+Y sync · Ctrl+D downloads · Ctrl+1–4 layouts.", "Double-click a title strip to shade a window to one line."], go: null },
+];
+
+const WHATS_NEW = {
+  version: "2.3",
+  items: [
+    ["This Help window", "Press F1 anywhere (or the parrot menu ▸ Help) to see where everything is, with buttons that take you there. It opens by itself after each update.", "HOW TO", null],
+    ["DJ window", "Transitions, tempo with key lock, effect pads, hot cues and BPM analysis — the Android DJ deck on Windows.", "OPEN DJ", open("dj")],
+    ["Lyrics", "Synced lyrics that light up as they're sung, LRCLIB search, and saving them into your files.", "OPEN LYRICS", open("lyrics")],
+    ["Phone remote", "Your paired phone can now control this PC's music, like a phone controlling YouTube on a TV.", "OPEN SYNC", open("sync")],
+    ["Pairing everywhere", "PAIR A PHONE is now in Settings, on the player (SYNC) and in every layout's menu.", "OPEN SYNC", open("sync")],
+    ["Fixes", "Classic windows come to the front together; Cover Stage covers no longer stick to the mouse; no folder is picked for you on a new setup; Settings no longer go blank without folders; the iPod browser lives only in the Pod layout.", null, null],
+  ],
+};
+
+export function helpWindow(root) {
+  let tab = "new", q = "";
+  const search = el("input", { class: "path-input help-search", placeholder: "Search help (e.g. lyrics, pair, crossfade)", "aria-label": "Search help",
+    oninput: (e) => { q = e.target.value.trim().toLowerCase(); tab = "how"; render(); } });
+  const tabs = el("div", { class: "help-tabs", role: "tablist" });
+  const main = el("div", { class: "help-main" });
+  root.append(titleBar("HELP"), el("div", { class: "body help-body" }, search, tabs, main,
+    el("div", { class: "dl-foot" }, el("span", { class: "muted" }, "F1 opens this window from anywhere."), el("span", { class: "spacer" }), resizeGrip())));
+
+  function render() {
+    tabs.replaceChildren(...[["new", `WHAT'S NEW IN ${WHATS_NEW.version}`], ["how", "HOW TO"]].map(([id, label]) => {
+      const b = textButton(label, label, () => { tab = id; render(); }, "toggle");
+      b.classList.toggle("on", tab === id);
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", String(tab === id));
+      return b;
+    }));
+    if (tab === "new") {
+      main.replaceChildren(...WHATS_NEW.items.map(([t, d, label, run]) => el("section", { class: "help-card" },
+        el("h3", {}, t), el("p", {}, d), label ? el("div", { class: "help-go" }, textButton(label, label, run || (() => { tab = "how"; render(); }), "accent")) : null)));
+      return;
+    }
+    const list = TOPICS.filter((x) => !q || (x.t + " " + x.tags + " " + x.where + " " + x.steps.join(" ")).toLowerCase().includes(q));
+    main.replaceChildren(...(list.length ? list.map((x) => el("section", { class: "help-card" },
+      el("h3", {}, x.t),
+      el("p", { class: "help-where" }, el("b", {}, "Where: "), x.where),
+      el("ul", {}, x.steps.map((s) => el("li", {}, s))),
+      x.go ? el("div", { class: "help-go" }, textButton(x.go[0], x.go[0], x.go[1], "accent")) : null))
+      : [el("p", { class: "muted" }, `Nothing matches “${q}”.`)]));
+  }
+  render();
+  return { show(which) { tab = which || "new"; render(); } };
+}

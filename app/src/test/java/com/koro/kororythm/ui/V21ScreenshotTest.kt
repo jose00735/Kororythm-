@@ -47,6 +47,11 @@ class V21ScreenshotTest {
 
     @Test fun neon() = stages("210_sync_neon")
 
+    @Test fun help() {
+        paparazzi.snapshot("213_help_whats_new") { com.koro.kororythm.ui.help.HelpScreen({}, {}, startOnWhatsNew = true) }
+        paparazzi.snapshot("214_help_how_to") { com.koro.kororythm.ui.help.HelpScreen({}, {}) }
+    }
+
     @Test fun remote() {
         val q = listOf(
             com.koro.kororythm.sync.RemoteTrack("1", "Neon Runway", "Grid Pilots", "Runways", 252_000, false),

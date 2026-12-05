@@ -376,3 +376,16 @@ body:not([data-skin="neon"]):not([data-skin="pod"]) .dl-jobs { color: var(--lcd-
 .ly-hint { margin: auto; text-align: center; white-space: pre-line; color: var(--lcd-sub); font-size: 13px; }
 .ly-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .ly-msg { font-size: 11px; color: var(--dim); }
+
+/* ---- Help window ---- */
+.help-body { display: flex; flex-direction: column; gap: 8px; }
+.help-search { width: 100%; flex: 0 0 auto; height: 30px; box-sizing: border-box; }
+.help-tabs { display: flex; gap: 6px; }
+.help-main { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 2px; }
+.help-card { border: 1px solid var(--edge-soft); border-radius: 6px; padding: 10px 12px; }
+.help-card h3 { margin: 0 0 4px; font-size: 13px; color: var(--lcd-ink, var(--ink)); letter-spacing: 0.04em; }
+.help-card p, .help-card li { margin: 0; font-size: 12px; line-height: 1.5; color: var(--ink); }
+.help-card ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
+.help-where { color: var(--dim) !important; }
+.help-where b { color: var(--accent-2); font-weight: 600; }
+.help-go { margin-top: 8px; display: flex; justify-content: flex-end; }

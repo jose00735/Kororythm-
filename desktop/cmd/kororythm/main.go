@@ -25,7 +25,7 @@ var trayIcon []byte
 
 var titles = map[string]string{
 	"player": "Kororythm", "eq": "Kororythm Equalizer", "playlist": "Kororythm Playlist", "library": "Kororythm Library",
-	"pod": "Kororythm", "prism": "Kororythm", "cover": "Kororythm", "downloads": "Kororythm Downloads", "sync": "Kororythm Sync", "dj": "Kororythm DJ", "lyrics": "Kororythm Lyrics",
+	"pod": "Kororythm", "prism": "Kororythm", "cover": "Kororythm", "downloads": "Kororythm Downloads", "sync": "Kororythm Sync", "dj": "Kororythm DJ", "lyrics": "Kororythm Lyrics", "help": "Kororythm Help",
 }
 
 // Each layout's own window gets a taskbar button; the side windows don't.
@@ -234,6 +234,7 @@ func main() {
 	}
 	menu.Add("Downloads").OnClick(func(*application.Context) { core.Win.SetOpen("downloads", true) })
 	menu.Add("Sync with phone").OnClick(func(*application.Context) { core.Win.SetOpen("sync", true) })
+	menu.Add("Help & what's new").OnClick(func(*application.Context) { core.Win.SetOpen("help", true) })
 	menu.Add("DJ").OnClick(func(*application.Context) { core.Win.SetOpen("dj", true) })
 	menu.Add("Lyrics").OnClick(func(*application.Context) { core.Win.SetOpen("lyrics", true) })
 	menu.AddSeparator()
@@ -258,6 +259,10 @@ func main() {
 		}
 		core.Win.SetScreens(work)
 		core.Win.ApplyAll()
+		// After an install or update: show what's new (and where everything is).
+		if core.FirstRunOfVersion() {
+			core.Win.SetOpen("help", true)
+		}
 		// Listen for phones straight away once one is paired (the Sync window starts it otherwise).
 		if core.Sync != nil && len(core.Sync.Devices()) > 0 {
 			if err := core.StartSync(); err != nil {

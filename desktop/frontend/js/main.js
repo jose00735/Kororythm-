@@ -10,11 +10,12 @@ import { downloadsWindow } from "./win-downloads.js";
 import { syncWindow } from "./win-sync.js";
 import { djWindow } from "./win-dj.js";
 import { lyricsWindow } from "./win-lyrics.js";
+import { helpWindow } from "./win-help.js";
 import { cmd, winOp } from "./bridge.js";
 
 const builders = {
   player: playerWindow, eq: eqWindow, playlist: playlistWindow, library: libraryWindow,
-  pod: podWindow, prism: prismWindow, cover: coverWindow, downloads: downloadsWindow, sync: syncWindow, dj: djWindow, lyrics: lyricsWindow,
+  pod: podWindow, prism: prismWindow, cover: coverWindow, downloads: downloadsWindow, sync: syncWindow, dj: djWindow, lyrics: lyricsWindow, help: helpWindow,
 };
 const root = document.getElementById("win");
 root.classList.add(`w-${WIN}`);
@@ -41,6 +42,7 @@ connect();
 // Shortcuts that work in every window.
 const LAYOUT_KEYS = { "1": "classic", "2": "pod", "3": "prism", "4": "cover" };
 addEventListener("keydown", (e) => {
+  if (e.key === "F1") { e.preventDefault(); winOp("open", { name: "help" }); return; }
   if (!e.ctrlKey || e.target.closest?.("input")) return;
   const k = e.key.toLowerCase();
   if (k === "l") winOp("toggle", { name: "library" });

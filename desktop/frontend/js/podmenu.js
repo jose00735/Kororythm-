@@ -62,6 +62,7 @@ export function podMenu(screen, { onNowPlaying, getState }) {
         { label: "Skin", open: { title: "Skin", load: async () => SKINS.map(([id, n]) => ({ label: n, check: (getState()?.skin) === id, run: () => { cmd("skin", { name: id }); refresh(); } })) } },
         { label: "Shuffle", right: st.shuffle ? "On" : "Off", run: () => { cmd("shuffle", { on: !getState()?.shuffle }); setTimeout(refresh, 120); } },
         { label: "Repeat", right: { off: "Off", all: "All", one: "One" }[st.repeat] || "Off", run: () => { cmd("repeat"); setTimeout(refresh, 120); } },
+        { label: "Help", run: () => winOp("open", { name: "help" }) },
         { label: "Sync with phone", run: () => winOp("open", { name: "sync" }) },
         { label: "DJ", run: () => winOp("open", { name: "dj" }) },
         { label: "Lyrics", run: () => winOp("open", { name: "lyrics" }) },

@@ -22,7 +22,7 @@ import (
 )
 
 // Version is shown in the About box and the installer.
-var Version = "2.3.0"
+var Version = "2.3.1"
 
 // Windows of the Classic layout, with their default places.
 var Windows = map[string]winmgr.State{
@@ -37,6 +37,7 @@ var Windows = map[string]winmgr.State{
 	"sync":      {Rect: winmgr.Rect{X: 660, Y: 140, W: 560, H: 620}},
 	"dj":        {Rect: winmgr.Rect{X: 600, Y: 90, W: 470, H: 640}},
 	"lyrics":    {Rect: winmgr.Rect{X: 600, Y: 110, W: 420, H: 560}},
+	"help":      {Rect: winmgr.Rect{X: 380, Y: 80, W: 560, H: 680}},
 }
 
 // Hooks are what only the desktop shell can do.
@@ -161,6 +162,16 @@ func (a *App) ensureWatched(dir string) {
 		}
 	}
 	a.Lib.SetFolders(append(a.Lib.Folders(), dir))
+}
+
+// FirstRunOfVersion reports (once) that this version hasn't been opened before, so the
+// Help window can show what's new.
+func (a *App) FirstRunOfVersion() bool {
+	if a.Set.Get().SeenVersion == Version {
+		return false
+	}
+	a.Set.Update(func(d *settings.Data) { d.SeenVersion = Version })
+	return true
 }
 
 // StartSync starts listening for phones (HTTPS on 47800, discovery on UDP 47801).
