@@ -1,0 +1,221 @@
+//! `skinlab host-vis`: loads one visualization DLL like Windows Media Player does and
+//! records its presets frame by frame. Runs in its own process (see vis.rs).
+//!
+//! Plain plug-ins draw with GDI: each frame they get the music levels and a device context
+//! (IWMPEffects::Render), which here is an off-screen bitmap. Window-only plug-ins (they
+//! draw with DirectX into a window of their own, IWMPEffects2) get a real window on screen,
+//! which is captured after each frame.
+
+#[cfg(not(windows))]
+pub fn run(_args: &[String]) -> anyhow::Result<()> {
+    anyhow::bail!("hosting visualizations needs Windows")
+}
+
+#[cfg(windows)]
+pub use win::run;
+
+#[cfg(windows)]
+mod win {
+    use crate::signal::Audio;
+    use anyhow::{Context, Result, bail};
+    use std::ffi::c_void;
+    use std::path::PathBuf;
+    use windows::Win32::Foundation::*;
+    use windows::Win32::Graphics::Gdi::*;
+    use windows::Win32::Media::MediaPlayer::*;
+    use windows::Win32::System::Com::*;
+    use windows::Win32::System::LibraryLoader::*;
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    use windows::core::{BSTR, GUID, HRESULT, HSTRING, Interface, PCWSTR, s, w};
+
+    struct Args {
+        dll: PathBuf,
+        clsid: String,
+        out: PathBuf,
+        seconds: f32,
+        w: i32,
+        h: i32,
+        deps: Option<PathBuf>,
+        song: Option<PathBuf>,
+    }
+
+    fn parse(a: &[String]) -> Result<Args> {
+        let get = |k: &str| a.iter().position(|x| x == k).and_then(|i| a.get(i + 1)).cloned();
+        let size = get("--size").unwrap_or("1280x720".into());
+        let (w, h) = size.split_once('x').context("--size WxH")?;
+        Ok(Args {
+            dll: get("--dll").context("--dll")?.into(),
+            clsid: get("--clsid").context("--clsid")?,
+            out: get("--out").context("--out")?.into(),
+            seconds: get("--seconds").and_then(|s| s.parse().ok()).unwrap_or(8.0),
+            w: w.parse()?,
+            h: h.parse()?,
+            deps: get("--deps").map(PathBuf::from),
+            song: get("--song").map(PathBuf::from),
+        })
+    }
+
+    type GetClassObject = unsafe extern "system" fn(*const GUID, *const GUID, *mut *mut c_void) -> HRESULT;
+
+    const EFFECT_WINDOWEDONLY: u32 = 0x0000_0008;
+    const FPS: f32 = 30.0;
+
+    pub fn run(argv: &[String]) -> Result<()> {
+        let a = parse(argv)?;
+        let audio = match &a.song {
+            Some(p) => Audio::from_file(p, 30.0, a.seconds).or_else(|_| Audio::from_file(p, 0.0, a.seconds))?,
+            None => Audio::test_beat(a.seconds),
+        };
+        unsafe {
+            CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+            // Missing companion DLLs are looked for on the Windows 7 volume, after the
+            // plug-in's own folder and the running Windows.
+            if let Some(d) = &a.deps {
+                let _ = SetDllDirectoryW(&HSTRING::from(d.as_os_str()));
+            }
+            let lib = LoadLibraryExW(&HSTRING::from(a.dll.as_os_str()), None, LOAD_WITH_ALTERED_SEARCH_PATH)
+                .with_context(|| format!("can't load {}", a.dll.display()))?;
+            let proc = GetProcAddress(lib, s!("DllGetClassObject")).context("not a COM DLL")?;
+            let get: GetClassObject = std::mem::transmute(proc);
+            let clsid = GUID::try_from(a.clsid.trim_matches(['{', '}'])).map_err(|_| anyhow::anyhow!("bad CLSID {}", a.clsid))?;
+            let mut cf: *mut c_void = std::ptr::null_mut();
+            get(&clsid, &IClassFactory::IID, &mut cf).ok().context("the DLL doesn't make this class")?;
+            let cf = IClassFactory::from_raw(cf);
+            let fx: IWMPEffects = cf.CreateInstance(None).context("the visualization didn't start")?;
+            let _ = fx.MediaInfo(2, audio.rate as i32, &BSTR::from("Kororythm SkinLab"));
+            let mut caps = 0u32;
+            let _ = fx.GetCapabilities(&mut caps);
+            let mut count = 0i32;
+            fx.GetPresetCount(&mut count)?;
+            let windowed = caps & EFFECT_WINDOWEDONLY != 0;
+            println!("note {} preset(s), {}", count, if windowed { "draws in its own window (it will show on screen while it records)" } else { "draws off-screen" });
+            for p in 0..count.max(1) {
+                let mut title = BSTR::new();
+                let _ = fx.GetPresetTitle(p, &mut title);
+                let title = if title.is_empty() { format!("Preset {}", p + 1) } else { title.to_string() };
+                println!("preset {title}");
+                fx.SetCurrentPreset(p)?;
+                let dir = a.out.join(format!("{p:02}"));
+                std::fs::create_dir_all(&dir)?;
+                if windowed {
+                    record_windowed(&fx, &a, &audio, &dir)?;
+                } else {
+                    record_gdi(&fx, &a, &audio, &dir)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn levels(audio: &Audio, t: f32) -> TimedLevel {
+        let (wave, freq) = audio.levels(t);
+        let mut l = TimedLevel::default();
+        l.frequency[..1024].copy_from_slice(&freq[0]);
+        l.frequency[1024..].copy_from_slice(&freq[1]);
+        l.waveform[..1024].copy_from_slice(&wave[0]);
+        l.waveform[1024..].copy_from_slice(&wave[1]);
+        l.state = 2; // playing
+        l.timeStamp = (t as f64 * 10_000_000.0) as i64;
+        l
+    }
+
+    fn save_bgra(bits: &[u8], w: i32, h: i32, file: &std::path::Path) -> Result<()> {
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        for (i, px) in bits.chunks_exact(4).take((w * h) as usize).enumerate() {
+            rgba[i * 4] = px[2];
+            rgba[i * 4 + 1] = px[1];
+            rgba[i * 4 + 2] = px[0];
+            rgba[i * 4 + 3] = 255;
+        }
+        image::RgbaImage::from_raw(w as u32, h as u32, rgba).context("frame")?.save(file)?;
+        Ok(())
+    }
+
+    unsafe fn record_gdi(fx: &IWMPEffects, a: &Args, audio: &Audio, dir: &std::path::Path) -> Result<()> {
+        unsafe {
+            let dc = CreateCompatibleDC(None);
+            let mut bmi = BITMAPINFO::default();
+            bmi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+            bmi.bmiHeader.biWidth = a.w;
+            bmi.bmiHeader.biHeight = -a.h; // top-down
+            bmi.bmiHeader.biPlanes = 1;
+            bmi.bmiHeader.biBitCount = 32;
+            let mut bits: *mut c_void = std::ptr::null_mut();
+            let bmp = CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0)?;
+            let old = SelectObject(dc, bmp.into());
+            let len = (a.w * a.h * 4) as usize;
+            let frames = (a.seconds * FPS) as usize;
+            for f in 0..frames {
+                let mut lv = levels(audio, f as f32 / FPS);
+                let mut rc = RECT { left: 0, top: 0, right: a.w, bottom: a.h };
+                // Some plug-ins paint over the last frame (trails), so the bitmap is kept.
+                fx.Render(&mut lv, dc, &mut rc).ok();
+                let _ = GdiFlush();
+                let slice = std::slice::from_raw_parts(bits as *const u8, len);
+                save_bgra(slice, a.w, a.h, &dir.join(format!("frame_{f:05}.png")))?;
+            }
+            SelectObject(dc, old);
+            let _ = DeleteObject(bmp.into());
+            let _ = DeleteDC(dc);
+        }
+        Ok(())
+    }
+
+    unsafe extern "system" fn wndproc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        unsafe { DefWindowProcW(h, m, w, l) }
+    }
+
+    unsafe fn record_windowed(fx: &IWMPEffects, a: &Args, audio: &Audio, dir: &std::path::Path) -> Result<()> {
+        unsafe {
+            let fx2: IWMPEffects2 = fx.cast().context("window-only plug-in without IWMPEffects2")?;
+            let inst = GetModuleHandleW(None)?;
+            let cls = w!("SkinLabVis");
+            let wc = WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: inst.into(), lpszClassName: cls, ..Default::default() };
+            RegisterClassW(&wc);
+            let hwnd = CreateWindowExW(
+                WS_EX_TOPMOST, cls, w!("Kororythm SkinLab — recording"), WS_POPUP | WS_VISIBLE,
+                40, 40, a.w, a.h, None, None, Some(inst.into()), None,
+            )?;
+            fx2.Create(hwnd).context("the plug-in couldn't open its window")?;
+            let frames = (a.seconds * FPS) as usize;
+            let wdc = GetDC(Some(hwnd));
+            let mem = CreateCompatibleDC(Some(wdc));
+            let mut bmi = BITMAPINFO::default();
+            bmi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+            bmi.bmiHeader.biWidth = a.w;
+            bmi.bmiHeader.biHeight = -a.h;
+            bmi.bmiHeader.biPlanes = 1;
+            bmi.bmiHeader.biBitCount = 32;
+            let mut bits: *mut c_void = std::ptr::null_mut();
+            let bmp = CreateDIBSection(Some(mem), &bmi, DIB_RGB_COLORS, &mut bits, None, 0)?;
+            let old = SelectObject(mem, bmp.into());
+            let len = (a.w * a.h * 4) as usize;
+            for f in 0..frames {
+                let mut msg = MSG::default();
+                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+                let mut lv = levels(audio, f as f32 / FPS);
+                fx2.RenderWindowed(&mut lv, false).ok();
+                std::thread::sleep(std::time::Duration::from_millis(15));
+                // read back what's on screen in the window
+                let _ = BitBlt(mem, 0, 0, a.w, a.h, Some(wdc), 0, 0, SRCCOPY | CAPTUREBLT);
+                let _ = GdiFlush();
+                let slice = std::slice::from_raw_parts(bits as *const u8, len);
+                save_bgra(slice, a.w, a.h, &dir.join(format!("frame_{f:05}.png")))?;
+            }
+            let _ = fx2.Destroy();
+            SelectObject(mem, old);
+            let _ = DeleteObject(bmp.into());
+            let _ = DeleteDC(mem);
+            ReleaseDC(Some(hwnd), wdc);
+            let _ = DestroyWindow(hwnd);
+            let _: PCWSTR = cls;
+        }
+        if !dir.join("frame_00000.png").exists() {
+            bail!("nothing was drawn");
+        }
+        Ok(())
+    }
+}
