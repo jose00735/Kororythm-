@@ -29,7 +29,7 @@ mod win {
     use windows::core::{BSTR, GUID, HRESULT, HSTRING, Interface, PCWSTR, s, w};
 
     struct Args {
-        dll: PathBuf,
+        dlls: Vec<PathBuf>,
         clsid: String,
         out: PathBuf,
         seconds: f32,
@@ -44,7 +44,7 @@ mod win {
         let size = get("--size").unwrap_or("1280x720".into());
         let (w, h) = size.split_once('x').context("--size WxH")?;
         Ok(Args {
-            dll: get("--dll").context("--dll")?.into(),
+            dlls: a.windows(2).filter(|w| w[0] == "--dll").map(|w| PathBuf::from(&w[1])).collect(),
             clsid: get("--clsid").context("--clsid")?,
             out: get("--out").context("--out")?.into(),
             seconds: get("--seconds").and_then(|s| s.parse().ok()).unwrap_or(8.0),
@@ -53,6 +53,13 @@ mod win {
             deps: get("--deps").map(PathBuf::from),
             song: get("--song").map(PathBuf::from),
         })
+    }
+
+    /// The PE header's machine field: 0x14c is a 32-bit x86 DLL.
+    fn pe_is_32bit(dll: &std::path::Path) -> bool {
+        let Ok(b) = std::fs::read(dll) else { return false };
+        let Some(off) = b.get(0x3c..0x40).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]) as usize) else { return false };
+        b.get(off + 4..off + 6).map(|m| u16::from_le_bytes([m[0], m[1]]) == 0x14c).unwrap_or(false)
     }
 
     type GetClassObject = unsafe extern "system" fn(*const GUID, *const GUID, *mut *mut c_void) -> HRESULT;
@@ -73,13 +80,40 @@ mod win {
             if let Some(d) = &a.deps {
                 let _ = SetDllDirectoryW(&HSTRING::from(d.as_os_str()));
             }
-            let lib = LoadLibraryExW(&HSTRING::from(a.dll.as_os_str()), None, LOAD_WITH_ALTERED_SEARCH_PATH)
-                .with_context(|| format!("can't load {}", a.dll.display()))?;
-            let proc = GetProcAddress(lib, s!("DllGetClassObject")).context("not a COM DLL")?;
-            let get: GetClassObject = std::mem::transmute(proc);
             let clsid = GUID::try_from(a.clsid.trim_matches(['{', '}'])).map_err(|_| anyhow::anyhow!("bad CLSID {}", a.clsid))?;
+            if a.dlls.is_empty() {
+                bail!("--dll is missing");
+            }
             let mut cf: *mut c_void = std::ptr::null_mut();
-            get(&clsid, &IClassFactory::IID, &mut cf).ok().context("the DLL doesn't make this class")?;
+            let mut tried = vec![];
+            for dll in &a.dlls {
+                let short = dll.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+                if pe_is_32bit(dll) {
+                    tried.push(format!("{short} is 32-bit (this recorder is 64-bit)"));
+                    continue;
+                }
+                let lib = match LoadLibraryExW(&HSTRING::from(dll.as_os_str()), None, LOAD_WITH_ALTERED_SEARCH_PATH) {
+                    Ok(l) => l,
+                    Err(e) => {
+                        tried.push(format!("{short} doesn't load on this Windows ({})", e.message()));
+                        continue;
+                    }
+                };
+                let Some(proc) = GetProcAddress(lib, s!("DllGetClassObject")) else {
+                    tried.push(format!("{short} isn't a COM DLL"));
+                    continue;
+                };
+                let get: GetClassObject = std::mem::transmute(proc);
+                if get(&clsid, &IClassFactory::IID, &mut cf).is_ok() && !cf.is_null() {
+                    println!("note made by {short}");
+                    break;
+                }
+                cf = std::ptr::null_mut();
+                tried.push(format!("{short} doesn't make this class"));
+            }
+            if cf.is_null() {
+                bail!("{}", tried.join("; "));
+            }
             let cf = IClassFactory::from_raw(cf);
             let fx: IWMPEffects = cf.CreateInstance(None).context("the visualization didn't start")?;
             let _ = fx.MediaInfo(2, audio.rate as i32, &BSTR::from("Kororythm SkinLab"));

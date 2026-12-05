@@ -1,4 +1,4 @@
-KORORYTHM SKINLAB 0.1.0
+KORORYTHM SKINLAB 0.1.1
 =======================
 
 SkinLab pulls Windows Media Player 12's look out of a Windows 7 volume
@@ -27,6 +27,8 @@ THE STEPS
                                each preset to a .webm video plus a poster image.
                                Pick your own song here, or a test beat is used.
 6. Study the visualizations    OPTIONAL. Needs Ghidra (ghidra-sre.org, Java 21).
+                               Its folder (for example C:\ghidra) is found by
+                               itself or picked in step 1; it is remembered.
                                Decompiles the visualization DLLs to C-like code
                                so their drawing math can be rewritten later.
 7. Upscale                     2x and 4x with Real-ESRGAN (downloaded once,
@@ -49,6 +51,12 @@ TOOLS IT USES (downloaded or found automatically)
   (%APPDATA%\Kororythm\tools\ffmpeg.exe), otherwise downloads it once.
 - Real-ESRGAN ncnn-vulkan for upscaling.
 - Ghidra only for the optional step 6.
+
+IF A VISUALIZATION ISN'T RECORDED
+---------------------------------
+Step 5 writes visualizations\lookup.txt: every registry entry it read, the
+DLL each one points to and where it looked for it. Alchemy and Bars and
+Waves are built into the player itself (wmp.dll), so they are tried there.
 
 NOTE
 ----

@@ -21,6 +21,7 @@ pub struct SkinLab {
     seconds: f64,
     song: String,
     ghidra: String,
+    ghidra_checked: (String, bool),
     thumbs: Vec<(usize, Bitmap)>,
     thumbs_for: usize,
     group: String,
@@ -35,6 +36,12 @@ impl SkinLab {
         let out = out.unwrap_or_else(default_out).to_string_lossy().into_owned();
         let manifest = Manifest::load(PathBuf::from(&out).as_path());
         let step = Step::ALL.into_iter().find(|s| manifest.done(*s).is_none()).unwrap_or(Step::Report);
+        // Ghidra: the folder picked last time, else wherever it's installed.
+        let ghidra = if !manifest.ghidra.is_empty() {
+            manifest.ghidra.clone()
+        } else {
+            crate::study::find_ghidra(None).and_then(|p| p.parent().and_then(|x| x.parent()).map(|x| x.display().to_string())).unwrap_or_default()
+        };
         SkinLab {
             source,
             out,
@@ -46,7 +53,8 @@ impl SkinLab {
             opts: RunOptions::default(),
             seconds: 8.0,
             song: String::new(),
-            ghidra: String::new(),
+            ghidra,
+            ghidra_checked: (String::from("\u{0}"), false),
             thumbs: vec![],
             thumbs_for: usize::MAX,
             group: String::new(),
@@ -73,6 +81,7 @@ impl SkinLab {
         opts.seconds = self.seconds as f32;
         opts.song = (!self.song.trim().is_empty()).then(|| PathBuf::from(self.song.trim()));
         opts.ghidra = (!self.ghidra.trim().is_empty()).then(|| PathBuf::from(self.ghidra.trim()));
+        self.manifest.lock().unwrap().ghidra = self.ghidra.trim().to_string();
         let m = self.manifest.clone();
         let r = self.reporter.clone();
         r.cancel.store(false, Ordering::Relaxed);
@@ -218,19 +227,7 @@ impl App for SkinLab {
                         });
                     }
                     Step::Study => {
-                        ui.card().children(|ui| {
-                            ui.text("Ghidra folder (optional)").font_bold();
-                            ui.row().w_fill().gap(8).children(|ui| {
-                                let found = crate::study::find_ghidra(None).map(|p| p.parent().and_then(|x| x.parent()).map(|x| x.display().to_string()).unwrap_or_default());
-                                ui.text_input(&mut self.ghidra).placeholder(found.unwrap_or_else(|| "Not found — install Ghidra or pick its folder".into())).w_fill();
-                                if ui.button("Browse…").clicked() {
-                                    ui.show_file_dialog("ghidra", FileDialog::open_folder());
-                                }
-                            });
-                            if let Some([p]) = ui.file_dialog_result("ghidra") {
-                                self.ghidra = p.to_string_lossy().into_owned();
-                            }
-                        });
+                        ui.card().children(|ui| self.ghidra_row(ui));
                     }
                     Step::Classify => self.classify_view(ui),
                     _ => {}
@@ -313,7 +310,35 @@ impl SkinLab {
                 self.out = p.to_string_lossy().into_owned();
                 *self.manifest.lock().unwrap() = Manifest::load(p);
             }
+            self.ghidra_row(ui);
         });
+    }
+
+    fn ghidra_row(&mut self, ui: &mut Ui<'_>) {
+        ui.text("Ghidra folder (optional, used by step 6)").font_bold();
+        if self.ghidra_checked.0 != self.ghidra {
+            let found = !self.ghidra.trim().is_empty() && crate::study::find_ghidra(Some(std::path::Path::new(self.ghidra.trim()))).is_some();
+            self.ghidra_checked = (self.ghidra.clone(), found);
+        }
+        let ok = self.ghidra_checked.1;
+        ui.text(if ok {
+            "Ghidra found here."
+        } else if self.ghidra.trim().is_empty() {
+            "Ghidra wasn't found by itself. If you have it, pick its folder (for example C:\\ghidra). Without it, step 6 is skipped."
+        } else {
+            "No Ghidra in that folder: pick the one that has the \"support\" folder and ghidraRun.bat (or the folder above it)."
+        })
+        .text_sm()
+        .muted();
+        ui.row().w_fill().gap(8).children(|ui| {
+            ui.text_input(&mut self.ghidra).placeholder("C:\\ghidra").w_fill();
+            if ui.button("Browse…").clicked() {
+                ui.show_file_dialog("ghidra", FileDialog::open_folder());
+            }
+        });
+        if let Some([p]) = ui.file_dialog_result("ghidra") {
+            self.ghidra = p.to_string_lossy().into_owned();
+        }
     }
 
     fn classify_view(&mut self, ui: &mut Ui<'_>) {

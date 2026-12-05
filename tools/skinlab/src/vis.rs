@@ -11,57 +11,218 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
-/// Reads Microsoft\MediaPlayer\Objects\Effects from the offline SOFTWARE hive, and each
-/// effect's DLL from Classes\CLSID\{clsid}\InprocServer32.
-pub fn find(hive_file: &Path, volume: &Path) -> Result<Vec<Visualization>> {
-    let bytes = std::fs::read(hive_file).with_context(|| format!("can't read {}", hive_file.display()))?;
-    let hive = match Hive::new(bytes.as_slice()) {
-        Ok(h) => h,
-        Err(_) => Hive::without_validation(bytes.as_slice()).map_err(|e| anyhow::anyhow!("the registry file can't be read: {e}"))?,
-    };
-    let root = hive.root_key_node().map_err(|e| anyhow::anyhow!("{e}"))?;
+/// A registry file from the volume, with where its effects list and its classes live.
+struct HiveFile {
+    label: String,
+    bytes: Vec<u8>,
+    effects: Vec<&'static str>,
+    classes: Vec<&'static str>,
+}
+
+fn open_hive(h: &HiveFile) -> Option<Hive<&[u8]>> {
+    Hive::new(h.bytes.as_slice()).ok().or_else(|| Hive::without_validation(h.bytes.as_slice()).ok())
+}
+
+fn read_value(root: &nt_hive::KeyNode<&[u8]>, path: &str, name: &str) -> Option<String> {
+    root.subpath(path)?.ok()?.value(name)?.ok()?.string_data().ok()
+}
+
+/// Every registry file that can list visualizations: the machine's SOFTWARE hive (64- and
+/// 32-bit views) and each user's NTUSER.DAT / UsrClass.dat (per-user installs).
+fn hives(software: &Path, volume: &Path, log: &mut Vec<String>) -> Vec<HiveFile> {
     let mut out = vec![];
-    for base in ["Microsoft\\MediaPlayer\\Objects\\Effects", "Wow6432Node\\Microsoft\\MediaPlayer\\Objects\\Effects"] {
-        let Some(Ok(effects)) = root.subpath(base) else { continue };
-        let Some(Ok(keys)) = effects.subkeys() else { continue };
-        for k in keys.flatten() {
-            let key_name = k.name().map(|n| n.to_string_lossy()).unwrap_or_default();
-            // the values sit on the key itself or on its Properties subkey
-            let props = k.subkey("Properties").and_then(|x| x.ok());
-            let get = |name: &str| -> Option<String> {
-                let from = |node: &nt_hive::KeyNode<&[u8]>| node.value(name).and_then(|v| v.ok()).and_then(|v| v.string_data().ok());
-                props.as_ref().and_then(|p| from(p)).or_else(|| from(&k))
-            };
-            let Some(clsid) = get("classid").or_else(|| get("ClassId")) else { continue };
-            let name = get("name").filter(|n| !n.starts_with('@')).unwrap_or(key_name.clone());
-            if out.iter().any(|v: &Visualization| v.clsid.eq_ignore_ascii_case(&clsid)) {
-                continue;
+    match std::fs::read(software) {
+        Ok(bytes) => out.push(HiveFile {
+            label: "SOFTWARE".into(),
+            bytes,
+            effects: vec!["Microsoft\\MediaPlayer\\Objects\\Effects", "Wow6432Node\\Microsoft\\MediaPlayer\\Objects\\Effects"],
+            classes: vec!["Classes\\CLSID", "Wow6432Node\\Classes\\CLSID", "Classes\\Wow6432Node\\CLSID"],
+        }),
+        Err(e) => log.push(format!("can't read {}: {e}", software.display())),
+    }
+    if let Some(users) = find_path_ci(volume, "Users") {
+        for u in std::fs::read_dir(users).into_iter().flatten().flatten() {
+            let name = u.file_name().to_string_lossy().into_owned();
+            if let Some(f) = find_ci(&u.path(), "NTUSER.DAT") {
+                if let Ok(bytes) = std::fs::read(&f) {
+                    out.push(HiveFile {
+                        label: format!("{name}\\NTUSER.DAT"),
+                        bytes,
+                        effects: vec!["Software\\Microsoft\\MediaPlayer\\Objects\\Effects", "Software\\Wow6432Node\\Microsoft\\MediaPlayer\\Objects\\Effects"],
+                        classes: vec!["Software\\Classes\\CLSID", "Software\\Classes\\Wow6432Node\\CLSID"],
+                    });
+                }
             }
-            let wow = base.starts_with("Wow");
-            let class = format!("{}Classes\\CLSID\\{}\\InprocServer32", if wow { "Wow6432Node\\" } else { "" }, clsid);
-            let dll = root.subpath(&class).and_then(|x| x.ok()).and_then(|n| n.value("").and_then(|v| v.ok()).and_then(|v| v.string_data().ok()));
-            let dll = dll.map(|d| on_volume(&d, volume, wow)).unwrap_or_default();
-            out.push(Visualization { name, clsid, dll: dll.to_string_lossy().into_owned(), ..Default::default() });
+            if let Some(f) = find_path_ci(&u.path(), "AppData/Local/Microsoft/Windows/UsrClass.dat") {
+                if let Ok(bytes) = std::fs::read(&f) {
+                    out.push(HiveFile { label: format!("{name}\\UsrClass.dat"), bytes, effects: vec![], classes: vec!["CLSID", "Wow6432Node\\CLSID"] });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The folders where the player and its plug-ins usually sit on Windows 7.
+const PLAYER_DIRS: [&str; 6] = [
+    "Program Files/Windows Media Player",
+    "Program Files (x86)/Windows Media Player",
+    "Windows/System32",
+    "Windows/SysWOW64",
+    "Program Files/Windows Media Player/Visualizations",
+    "Program Files (x86)/Windows Media Player/Visualizations",
+];
+
+/// Finds every visualization the volume knows about and the DLL that draws it. Writes
+/// what it looked at into `log`, so a miss can be explained.
+pub fn find(hive_file: &Path, volume: &Path, log: &mut Vec<String>) -> Result<Vec<Visualization>> {
+    let files = hives(hive_file, volume, log);
+    let opened: Vec<(&HiveFile, Hive<&[u8]>)> = files.iter().filter_map(|h| match open_hive(h) {
+        Some(x) => Some((h, x)),
+        None => {
+            log.push(format!("{}: can't be read", h.label));
+            None
+        }
+    }).collect();
+    // The CLSID → DLL lookup checks every hive, since a per-user install registers there.
+    let class_dll = |clsid: &str| -> Option<(String, bool, String)> {
+        for (h, hive) in &opened {
+            let Ok(root) = hive.root_key_node() else { continue };
+            for c in &h.classes {
+                if let Some(d) = read_value(&root, &format!("{c}\\{clsid}\\InprocServer32"), "") {
+                    return Some((d, c.contains("Wow6432Node"), format!("{}\\{c}", h.label)));
+                }
+            }
+        }
+        None
+    };
+    let mut out: Vec<Visualization> = vec![];
+    for (h, hive) in &opened {
+        let Ok(root) = hive.root_key_node() else { continue };
+        for base in &h.effects {
+            let Some(Ok(effects)) = root.subpath(base) else {
+                log.push(format!("{}\\{base}: not there", h.label));
+                continue;
+            };
+            let Some(Ok(keys)) = effects.subkeys() else { continue };
+            for k in keys.flatten() {
+                let key_name = k.name().map(|n| n.to_string_lossy()).unwrap_or_default();
+                // the values sit on the key itself or on its Properties subkey
+                let props = k.subkey("Properties").and_then(|x| x.ok());
+                let get = |name: &str| -> Option<String> {
+                    let from = |node: &nt_hive::KeyNode<&[u8]>| node.value(name).and_then(|v| v.ok()).and_then(|v| v.string_data().ok());
+                    props.as_ref().and_then(|p| from(p)).or_else(|| from(&k))
+                };
+                let Some(clsid) = get("classid").or_else(|| get("ClassId")).or_else(|| get("CLSID")) else {
+                    log.push(format!("{}\\{base}\\{key_name}: no classid, skipped", h.label));
+                    continue;
+                };
+                let clsid = if clsid.starts_with('{') { clsid } else { format!("{{{clsid}}}") };
+                if out.iter().any(|v| v.clsid.eq_ignore_ascii_case(&clsid)) {
+                    continue;
+                }
+                let raw_name = get("name").unwrap_or(key_name.clone());
+                let name = display_name(&raw_name, volume);
+                let wow_view = base.contains("Wow6432Node");
+                let mut dll = None;
+                match class_dll(&clsid) {
+                    Some((d, wow, at)) => {
+                        let f = on_volume(&d, volume, wow || wow_view);
+                        log.push(format!("{name} {clsid}: registered in {at} as {d} → {}", if f.is_file() { f.display().to_string() } else { "not on the volume".into() }));
+                        if f.is_file() {
+                            dll = Some(f);
+                        } else if let Some(file) = Path::new(&d.replace('\\', "/")).file_name() {
+                            // Same file name in any of the player's folders.
+                            dll = PLAYER_DIRS.iter().find_map(|dir| find_path_ci(volume, &format!("{dir}/{}", file.to_string_lossy())).filter(|f| f.is_file()));
+                            if let Some(f) = &dll {
+                                log.push(format!("  found it by name instead: {}", f.display()));
+                            }
+                        }
+                    }
+                    None => log.push(format!("{name} {clsid}: no DLL registered (built into the player)")),
+                }
+                // A built-in one (Alchemy, Bars and Waves…) lives inside the player's own DLLs:
+                // try them all, the most likely first.
+                let mut candidates = vec![];
+                if dll.is_none() {
+                    let resource_file = raw_name.strip_prefix("res://").and_then(|r| r.split('/').next()).map(|s| s.to_lowercase());
+                    let mut names: Vec<String> = vec![];
+                    if let Some(f) = &resource_file {
+                        names.push(f.clone());
+                    }
+                    names.extend(["wmp.dll", "wmploc.dll", "mpvis.dll", "wmpvis.dll", "wmpeffects.dll", "wmpshare.dll"].map(String::from));
+                    for n in names {
+                        for dir in PLAYER_DIRS {
+                            if let Some(f) = find_path_ci(volume, &format!("{dir}/{n}")).filter(|f| f.is_file()) {
+                                let f = f.to_string_lossy().into_owned();
+                                if !candidates.contains(&f) {
+                                    candidates.push(f);
+                                }
+                            }
+                        }
+                    }
+                    log.push(format!("  will try: {}", candidates.join(", ")));
+                    dll = candidates.first().map(PathBuf::from);
+                }
+                out.push(Visualization {
+                    name,
+                    clsid,
+                    dll: dll.map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(),
+                    candidates,
+                    ..Default::default()
+                });
+            }
         }
     }
     Ok(out)
 }
 
-/// "%SystemRoot%\system32\wmpvis.dll" or "C:\Windows\…" → the same file on the mounted volume.
+/// "%ProgramFiles%\Windows Media Player\mpvis.dll", "%SystemRoot%\system32\x.dll" or
+/// "C:\Windows\…" → the same file on the mounted volume.
 fn on_volume(p: &str, volume: &Path, wow: bool) -> PathBuf {
-    let mut s = p.trim_matches('"').to_string();
-    for var in ["%SystemRoot%", "%windir%"] {
-        if s.to_lowercase().starts_with(&var.to_lowercase()) {
-            s = format!("Windows{}", &s[var.len()..]);
+    let mut s = p.trim_matches('"').trim().to_string();
+    let pf = if wow { "Program Files (x86)" } else { "Program Files" };
+    let cpf = if wow { "Program Files (x86)\\Common Files" } else { "Program Files\\Common Files" };
+    for (var, to) in [
+        ("%SystemRoot%", "Windows"),
+        ("%windir%", "Windows"),
+        ("%ProgramFiles(x86)%", "Program Files (x86)"),
+        ("%ProgramW6432%", "Program Files"),
+        ("%ProgramFiles%", pf),
+        ("%CommonProgramFiles(x86)%", "Program Files (x86)\\Common Files"),
+        ("%CommonProgramW6432%", "Program Files\\Common Files"),
+        ("%CommonProgramFiles%", cpf),
+        ("%SystemDrive%", ""),
+    ] {
+        if let Some(i) = s.to_lowercase().find(&var.to_lowercase()) {
+            s = format!("{}{}{}", &s[..i], to, &s[i + var.len()..]);
         }
     }
-    if s.len() > 2 && s.as_bytes()[1] == b':' {
-        s = s[3..].to_string();
+    let s = s.trim_start_matches(['\\', '/']).to_string();
+    let s = if s.len() > 2 && s.as_bytes()[1] == b':' { s[2..].trim_start_matches(['\\', '/']).to_string() } else { s };
+    let s = if !s.contains('\\') && !s.contains('/') { format!("Windows\\{}\\{}", if wow { "SysWOW64" } else { "System32" }, s) } else { s };
+    if let Some(f) = find_path_ci(volume, &s.replace('\\', "/")) {
+        return f;
     }
-    if !s.contains('\\') && !s.contains('/') {
-        s = format!("Windows\\{}\\{}", if wow { "SysWOW64" } else { "System32" }, s);
+    // A 64-bit Windows keeps both "Program Files" folders: try the other one.
+    let other = if s.starts_with("Program Files (x86)") { s.replacen("Program Files (x86)", "Program Files", 1) } else { s.replacen("Program Files", "Program Files (x86)", 1) };
+    find_path_ci(volume, &other.replace('\\', "/")).unwrap_or_else(|| volume.join(s))
+}
+
+/// "res://wmploc.dll/RT_STRING/#5500" → the name the player shows ("Alchemy").
+fn display_name(name: &str, volume: &Path) -> String {
+    let Some(rest) = name.strip_prefix("res://") else { return name.to_string() };
+    let mut parts = rest.split('/');
+    let (Some(file), Some(_), Some(id)) = (parts.next(), parts.next(), parts.next()) else { return name.to_string() };
+    let Ok(id) = id.trim_start_matches('#').parse::<u32>() else { return name.to_string() };
+    for dir in ["Windows/System32", "Program Files/Windows Media Player", "Program Files (x86)/Windows Media Player", "Windows/SysWOW64"] {
+        if let Some(f) = find_path_ci(volume, &format!("{dir}/{file}")) {
+            if let Some(s) = crate::steps::string_of(&f, id) {
+                return s;
+            }
+        }
     }
-    find_path_ci(volume, &s).unwrap_or_else(|| volume.join(s))
+    format!("{file} #{id}")
 }
 
 pub struct RecordOptions {
@@ -79,17 +240,34 @@ pub fn visualizations(p: &Project, m: &mut Manifest, r: &Reporter, opt: &RecordO
         return Ok(());
     };
     let volume = PathBuf::from(&m.source);
-    let mut found = find(&hive, &volume)?;
-    r.log(format!("The registry lists {} visualization(s): {}", found.len(), found.iter().map(|v| v.name.as_str()).collect::<Vec<_>>().join(", ")));
+    let mut lookup = vec![];
+    let mut found = find(&hive, &volume, &mut lookup)?;
     let bin = p.out.join("visualizations").join("bin");
     std::fs::create_dir_all(&bin)?;
+    let _ = std::fs::write(p.out.join("visualizations").join("lookup.txt"), lookup.join("\r\n"));
+    r.log(format!("The registry lists {} visualization(s): {}", found.len(), found.iter().map(|v| v.name.as_str()).collect::<Vec<_>>().join(", ")));
+    r.log("(what was looked at is in visualizations\\lookup.txt)");
     for v in found.iter_mut() {
         let src = PathBuf::from(&v.dll);
         if src.is_file() {
-            let to = bin.join(src.file_name().unwrap());
-            std::fs::copy(&src, &to)?;
-            v.copied = p.rel(&to);
-            r.log(format!("  {} → {} ({})", v.name, src.display(), v.clsid));
+            let copy = |src: &Path| -> Result<PathBuf> {
+                let to = bin.join(src.file_name().unwrap());
+                if !to.exists() {
+                    std::fs::copy(src, &to)?;
+                }
+                Ok(to)
+            };
+            v.copied = p.rel(&copy(&src)?);
+            let mut copies = vec![];
+            for c in &v.candidates {
+                copies.push(p.rel(&copy(Path::new(c))?));
+            }
+            v.candidates = copies;
+            if v.candidates.is_empty() {
+                r.log(format!("  {} → {} ({})", v.name, src.display(), v.clsid));
+            } else {
+                r.log(format!("  {} is built into the player: trying {} ({})", v.name, v.candidates.iter().map(|c| Path::new(c).file_name().unwrap().to_string_lossy().into_owned()).collect::<Vec<_>>().join(", "), v.clsid));
+            }
         } else {
             v.error = format!("its DLL isn't on the volume ({})", v.dll);
             r.log(format!("  {}: {}", v.name, v.error));
@@ -120,7 +298,14 @@ pub fn visualizations(p: &Project, m: &mut Manifest, r: &Reporter, opt: &RecordO
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir)?;
         let mut cmd = download::command(&me);
-        cmd.arg("host-vis").arg("--dll").arg(p.abs(&v.copied)).arg("--clsid").arg(&v.clsid).arg("--out").arg(&dir)
+        cmd.arg("host-vis");
+        if v.candidates.is_empty() {
+            cmd.arg("--dll").arg(p.abs(&v.copied));
+        }
+        for c in &v.candidates {
+            cmd.arg("--dll").arg(p.abs(c));
+        }
+        cmd.arg("--clsid").arg(&v.clsid).arg("--out").arg(&dir)
             .arg("--seconds").arg(opt.seconds.to_string()).arg("--size").arg(format!("{}x{}", opt.width, opt.height));
         if let Some(s) = &sys32 {
             cmd.arg("--deps").arg(s);
@@ -135,6 +320,9 @@ pub fn visualizations(p: &Project, m: &mut Manifest, r: &Reporter, opt: &RecordO
             if let Some(rest) = line.strip_prefix("preset ") {
                 presets.push(rest.to_string());
                 r.log(format!("    recording preset “{rest}”"));
+            } else if let Some(dll) = line.strip_prefix("note made by ") {
+                v.copied = p.rel(&bin.join(dll));
+                r.log(format!("    drawn by {dll}"));
             } else if let Some(rest) = line.strip_prefix("note ") {
                 r.log(format!("    {rest}"));
             }
@@ -186,4 +374,28 @@ pub fn visualizations(p: &Project, m: &mut Manifest, r: &Reporter, opt: &RecordO
 
 pub fn sanitize(s: &str) -> String {
     s.chars().map(|c| if r#"<>:"/\|?*"#.contains(c) || c.is_control() { '_' } else { c }).collect::<String>().trim().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn registry_paths_map_onto_the_volume() {
+        let v = std::env::temp_dir().join("skinlab-vis-test");
+        let _ = std::fs::remove_dir_all(&v);
+        std::fs::create_dir_all(v.join("Program Files/Windows Media Player")).unwrap();
+        std::fs::create_dir_all(v.join("Windows/System32")).unwrap();
+        std::fs::write(v.join("Program Files/Windows Media Player/mpvis.DLL"), b"x").unwrap();
+        std::fs::write(v.join("Windows/System32/wmp.dll"), b"x").unwrap();
+        let f = on_volume("%ProgramFiles%\\Windows Media Player\\mpvis.DLL", &v, false);
+        assert!(f.is_file(), "{}", f.display());
+        // a 32-bit view pointing at Program Files (x86) falls back to the other folder
+        assert!(on_volume("%ProgramFiles%\\Windows Media Player\\mpvis.dll", &v, true).is_file());
+        assert!(on_volume("\"C:\\Program Files\\Windows Media Player\\MPVIS.dll\"", &v, false).is_file());
+        assert!(on_volume("%SystemRoot%\\System32\\wmp.dll", &v, false).is_file());
+        assert!(on_volume("wmp.dll", &v, false).is_file());
+        assert_eq!(display_name("Bars", &v), "Bars");
+        assert_eq!(display_name("res://nothere.dll/RT_STRING/#5500", &v), "nothere.dll #5500");
+    }
 }

@@ -130,6 +130,10 @@ pub struct Visualization {
     pub name: String,
     pub clsid: String,
     pub dll: String, // path on the volume
+    /// Built-in visualizations have no DLL of their own in the registry: the player's own
+    /// files are tried in turn until one makes the class.
+    #[serde(default)]
+    pub candidates: Vec<String>,
     #[serde(default)]
     pub copied: String,
     #[serde(default)]
@@ -156,6 +160,9 @@ pub struct Manifest {
     pub steps: BTreeMap<String, StepDone>,
     #[serde(default)]
     pub warnings: Vec<String>,
+    /// The Ghidra folder picked last time (for step 6).
+    #[serde(default)]
+    pub ghidra: String,
 }
 
 impl Manifest {

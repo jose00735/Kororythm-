@@ -489,3 +489,51 @@ video{{max-width:420px;border:1px solid #24303d;border-radius:6px}}</style>
     m.mark(Step::Report, "report.html written");
     Ok(())
 }
+
+/// One string from a DLL's string table, looking in its language files (xx-XX\name.mui)
+/// first, where Windows keeps the translated text, then in the DLL itself.
+pub fn string_of(dll: &Path, id: u32) -> Option<String> {
+    let mut files = vec![];
+    if let (Some(dir), Some(name)) = (dll.parent(), dll.file_name()) {
+        let mui = format!("{}.mui", name.to_string_lossy()).to_lowercase();
+        let mut langs: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| e.path().is_dir()).collect();
+        langs.sort_by_key(|e| !e.file_name().to_string_lossy().eq_ignore_ascii_case("en-US"));
+        for l in langs {
+            for f in std::fs::read_dir(l.path()).into_iter().flatten().flatten() {
+                if f.file_name().to_string_lossy().to_lowercase() == mui {
+                    files.push(f.path());
+                }
+            }
+        }
+    }
+    files.push(dll.to_path_buf());
+    let block = id / 16 + 1;
+    for f in files {
+        let Ok(map) = FileMap::open(&f) else { continue };
+        let Ok(list) = resources_of(&map) else { continue };
+        for (kind, name, _, bytes) in list {
+            if kind != "STRING" || name.trim_start_matches('#').parse::<u32>().ok() != Some(block) {
+                continue;
+            }
+            for line in string_table(&bytes, block).lines() {
+                if let Some((n, text)) = line.split_once('\t') {
+                    if n.parse::<u32>().ok() == Some(id) && !text.trim().is_empty() {
+                        return Some(text.replace('&', "").trim().to_string());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod string_tests {
+    #[test]
+    fn reads_a_string_from_the_language_file() {
+        let f = std::path::Path::new("/tmp/fakevol/vol/Windows/System32/wmploc.DLL");
+        if f.exists() {
+            assert_eq!(super::string_of(f, 1).as_deref(), Some("Play"));
+        }
+    }
+}
