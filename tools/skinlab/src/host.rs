@@ -55,6 +55,68 @@ mod win {
         })
     }
 
+    /// Loads a Windows 7 plug-in without mixing in Windows 7's own system files: the
+    /// plug-in goes into a private folder with only the Windows 7 DLLs it needs that this
+    /// Windows doesn't have (found by walking the import tables); everything else comes
+    /// from this Windows. On failure, says which file wouldn't load.
+    unsafe fn load_private(dll: &std::path::Path, win7: Option<&std::path::Path>, out: &std::path::Path) -> Result<HMODULE> {
+        let stem = dll.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let private = out.join("_dlls").join(&stem);
+        let _ = std::fs::remove_dir_all(&private);
+        std::fs::create_dir_all(&private)?;
+        let main = private.join(dll.file_name().unwrap());
+        std::fs::copy(dll, &main)?;
+        let mut seen: Vec<String> = vec![];
+        let mut copied: Vec<PathBuf> = vec![];
+        let mut missing: Vec<String> = vec![];
+        let mut queue = vec![main.clone()];
+        while let Some(f) = queue.pop() {
+            let bytes = std::fs::read(&f).unwrap_or_default();
+            for name in crate::vis::imports_of(&bytes) {
+                let low = name.to_lowercase();
+                if seen.contains(&low) {
+                    continue;
+                }
+                seen.push(low.clone());
+                if low.starts_with("api-ms-") || low.starts_with("ext-ms-") {
+                    continue;
+                }
+                // This Windows has it: use that one.
+                if LoadLibraryExW(&HSTRING::from(name.as_str()), None, LOAD_LIBRARY_SEARCH_SYSTEM32).is_ok() {
+                    continue;
+                }
+                match win7.and_then(|d| crate::project::find_ci(d, &name)) {
+                    Some(src) => {
+                        let to = private.join(src.file_name().unwrap());
+                        std::fs::copy(&src, &to)?;
+                        println!("note uses {} from Windows 7", src.file_name().unwrap().to_string_lossy());
+                        copied.push(to.clone());
+                        queue.push(to);
+                    }
+                    None => missing.push(name),
+                }
+            }
+        }
+        let flags = LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS;
+        match LoadLibraryExW(&HSTRING::from(main.as_os_str()), None, flags) {
+            Ok(l) => Ok(l),
+            Err(e) => {
+                let mut why = e.message().to_string();
+                // Which one is it? Try the Windows 7 helpers alone, the deepest first.
+                for c in copied.iter().rev() {
+                    if let Err(e2) = LoadLibraryExW(&HSTRING::from(c.as_os_str()), None, flags) {
+                        why = format!("{} won't load: {}", c.file_name().unwrap().to_string_lossy(), e2.message());
+                        break;
+                    }
+                }
+                if !missing.is_empty() {
+                    why = format!("{why}; not found anywhere: {}", missing.join(", "));
+                }
+                bail!("{why}")
+            }
+        }
+    }
+
     type GetClassObject = unsafe extern "system" fn(*const GUID, *const GUID, *mut *mut c_void) -> HRESULT;
 
     const EFFECT_WINDOWEDONLY: u32 = 0x0000_0008;
@@ -68,11 +130,6 @@ mod win {
         };
         unsafe {
             CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
-            // Missing companion DLLs are looked for on the Windows 7 volume, after the
-            // plug-in's own folder and the running Windows.
-            if let Some(d) = &a.deps {
-                let _ = SetDllDirectoryW(&HSTRING::from(d.as_os_str()));
-            }
             let clsid = GUID::try_from(a.clsid.trim_matches(['{', '}'])).map_err(|_| anyhow::anyhow!("bad CLSID {}", a.clsid))?;
             if a.dlls.is_empty() {
                 bail!("--dll is missing");
@@ -86,10 +143,10 @@ mod win {
                     tried.push(format!("{short} is {}-bit (this recorder is {}-bit)", if me32 { 64 } else { 32 }, if me32 { 32 } else { 64 }));
                     continue;
                 }
-                let lib = match LoadLibraryExW(&HSTRING::from(dll.as_os_str()), None, LOAD_WITH_ALTERED_SEARCH_PATH) {
+                let lib = match load_private(dll, a.deps.as_deref(), &a.out) {
                     Ok(l) => l,
                     Err(e) => {
-                        tried.push(format!("{short} doesn't load on this Windows ({})", e.message()));
+                        tried.push(format!("{short} doesn't load on this Windows ({e})"));
                         continue;
                     }
                 };

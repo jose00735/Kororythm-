@@ -1,4 +1,4 @@
-KORORYTHM SKINLAB 0.1.2
+KORORYTHM SKINLAB 0.1.3
 =======================
 
 SkinLab pulls Windows Media Player 12's look out of a Windows 7 volume

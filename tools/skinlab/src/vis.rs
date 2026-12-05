@@ -5,7 +5,7 @@
 
 use crate::download;
 use crate::project::*;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use nt_hive::Hive;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -286,6 +286,8 @@ pub fn visualizations(p: &Project, m: &mut Manifest, r: &Reporter, opt: &RecordO
     let me = std::env::current_exe()?;
     let total = found.len().max(1);
     let sys32 = find_path_ci(&volume, "Windows/System32");
+    // 32-bit plug-ins of a 64-bit Windows 7 use its SysWOW64 folder instead.
+    let wow64 = find_path_ci(&volume, "Windows/SysWOW64");
     for (i, v) in found.iter_mut().enumerate() {
         if r.cancelled() {
             anyhow::bail!("stopped");
@@ -324,7 +326,8 @@ pub fn visualizations(p: &Project, m: &mut Manifest, r: &Reporter, opt: &RecordO
             }
             cmd.arg("--clsid").arg(&v.clsid).arg("--out").arg(&dir)
                 .arg("--seconds").arg(opt.seconds.to_string()).arg("--size").arg(format!("{}x{}", opt.width, opt.height));
-            if let Some(s) = &sys32 {
+            let deps = if dlls.iter().any(|d| is_32bit(d)) && wow64.is_some() { &wow64 } else { &sys32 };
+            if let Some(s) = deps {
                 cmd.arg("--deps").arg(s);
             }
             if let Some(song) = &opt.song {
@@ -348,6 +351,7 @@ pub fn visualizations(p: &Project, m: &mut Manifest, r: &Reporter, opt: &RecordO
                 }
             }
             let status = child.wait()?;
+            let _ = std::fs::remove_dir_all(dir.join("_dlls"));
             let mut err = String::new();
             if let Some(mut e) = child.stderr.take() {
                 use std::io::Read;
@@ -395,6 +399,55 @@ pub fn visualizations(p: &Project, m: &mut Manifest, r: &Reporter, opt: &RecordO
     Ok(())
 }
 
+/// The DLLs a PE file needs: its import table and its delay-load table, as written.
+pub fn imports_of(b: &[u8]) -> Vec<String> {
+    let u16_at = |o: usize| b.get(o..o + 2).map(|x| u16::from_le_bytes([x[0], x[1]]) as usize);
+    let u32_at = |o: usize| b.get(o..o + 4).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]) as usize);
+    let u64_at = |o: usize| b.get(o..o + 8).map(|x| u64::from_le_bytes(x.try_into().unwrap()));
+    let mut out = vec![];
+    let Some(pe) = u32_at(0x3c) else { return out };
+    if b.get(pe..pe + 4) != Some(b"PE\0\0") {
+        return out;
+    }
+    let (Some(nsec), Some(optsize)) = (u16_at(pe + 6), u16_at(pe + 20)) else { return out };
+    let opt = pe + 24;
+    let plus = u16_at(opt) == Some(0x20b);
+    let image_base = if plus { u64_at(opt + 24).unwrap_or(0) } else { u32_at(opt + 28).unwrap_or(0) as u64 };
+    let dirs = opt + if plus { 112 } else { 96 };
+    let sections: Vec<(usize, usize, usize)> = (0..nsec)
+        .filter_map(|i| {
+            let h = opt + optsize + i * 40;
+            Some((u32_at(h + 12)?, u32_at(h + 8)?.max(u32_at(h + 16)?), u32_at(h + 20)?))
+        })
+        .collect();
+    let off = |rva: usize| sections.iter().find(|(va, size, _)| rva >= *va && rva < va + size).map(|(va, _, raw)| rva - va + raw);
+    let cstr = |rva: usize| -> Option<String> {
+        let o = off(rva)?;
+        let end = b[o..].iter().position(|c| *c == 0)?;
+        Some(String::from_utf8_lossy(&b[o..o + end]).into_owned())
+    };
+    // 1: imports (20-byte entries, name RVA at +12); 13: delay imports (32-byte entries,
+    // name at +4, an RVA when bit 0 of the attributes is set, else an address).
+    for (dir, size, name_at) in [(1usize, 20usize, 12usize), (13, 32, 4)] {
+        let Some(rva) = u32_at(dirs + dir * 8).filter(|r| *r != 0) else { continue };
+        let Some(mut o) = off(rva) else { continue };
+        for _ in 0..512 {
+            let Some(name) = u32_at(o + name_at) else { break };
+            if name == 0 {
+                break;
+            }
+            let rva = if dir == 13 && u32_at(o).unwrap_or(0) & 1 == 0 { (name as u64).wrapping_sub(image_base) as usize } else { name };
+            if let Some(n) = cstr(rva) {
+                if !out.iter().any(|x: &String| x.eq_ignore_ascii_case(&n)) {
+                    out.push(n);
+                }
+            }
+            o += size;
+        }
+    }
+    out
+}
+
 /// The PE header's machine field says 0x14c for a 32-bit x86 DLL.
 pub fn is_32bit(dll: &Path) -> bool {
     let Ok(b) = std::fs::read(dll) else { return false };
@@ -426,6 +479,11 @@ mod tests {
         assert!(on_volume("%SystemRoot%\\System32\\wmp.dll", &v, false).is_file());
         assert!(on_volume("wmp.dll", &v, false).is_file());
         assert_eq!(display_name("Bars", &v), "Bars");
+        let w = std::fs::read("target/i686-pc-windows-gnu/release/skinlab.exe").unwrap_or_default();
+        if !w.is_empty() {
+            let i = imports_of(&w);
+            assert!(i.iter().any(|n| n.eq_ignore_ascii_case("KERNEL32.dll")), "{i:?}");
+        }
         assert_eq!(display_name("res://nothere.dll/RT_STRING/#5500", &v), "nothere.dll #5500");
     }
 }
