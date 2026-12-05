@@ -39,6 +39,28 @@ public class SkinLabExport extends GhidraScript {
                 if (data.hasStringValue()) s.println(data.getAddress() + "\t" + data.getDefaultValueRepresentation());
             }
         }
+        // Who calls what: finds the drawing code fast (functions calling GDI / Direct3D).
+        try (PrintWriter k = new PrintWriter(new File(dir, "calls.txt"), "UTF-8")) {
+            FunctionIterator it = currentProgram.getFunctionManager().getFunctions(true);
+            while (it.hasNext() && !monitor.isCancelled()) {
+                Function f = it.next();
+                StringBuilder b = new StringBuilder();
+                for (Function g : f.getCalledFunctions(monitor)) {
+                    if (b.length() > 0) b.append(", ");
+                    b.append(g.isExternal() ? g.getParentNamespace().getName() + "!" + g.getName() : g.getName());
+                }
+                k.println(f.getName() + " @ " + f.getEntryPoint() + "\t" + b);
+            }
+        }
+        // Tables (palettes, sine tables, coefficients) the drawing math reads.
+        try (PrintWriter t = new PrintWriter(new File(dir, "tables.txt"), "UTF-8")) {
+            for (Data data : currentProgram.getListing().getDefinedData(true)) {
+                if (!data.isArray() || data.hasStringValue() || data.getLength() > 8192) continue;
+                StringBuilder b = new StringBuilder();
+                for (byte x : data.getBytes()) b.append(String.format("%02x", x));
+                t.println(data.getAddress() + "\t" + data.getDataType().getName() + "\t" + b);
+            }
+        }
         try (PrintWriter i = new PrintWriter(new File(dir, "imports.txt"), "UTF-8")) {
             for (Symbol sym : currentProgram.getSymbolTable().getExternalSymbols()) {
                 i.println(sym.getParentNamespace().getName() + "!" + sym.getName());
@@ -48,8 +70,6 @@ public class SkinLabExport extends GhidraScript {
 }
 "#;
 
-/// Ghidra's headless analyzer: the folder chosen in the window, GHIDRA_INSTALL_DIR, or a
-/// ghidra_* folder in the usual places.
 /// Finds Ghidra's headless launcher. It may sit right in the folder (C:\ghidra) or one or
 /// two folders down (C:\ghidra\ghidra_11.4_PUBLIC), as the zip unpacks that way.
 pub fn find_ghidra(chosen: Option<&Path>) -> Option<PathBuf> {

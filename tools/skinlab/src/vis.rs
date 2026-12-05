@@ -242,6 +242,24 @@ pub fn visualizations(p: &Project, m: &mut Manifest, r: &Reporter, opt: &RecordO
     let volume = PathBuf::from(&m.source);
     let mut lookup = vec![];
     let mut found = find(&hive, &volume, &mut lookup)?;
+    // Built-in ones aren't registered with a DLL: find the files that carry their class id.
+    let wanted: Vec<(usize, [u8; 16])> = found.iter().enumerate().filter(|(_, v)| !v.candidates.is_empty()).filter_map(|(i, v)| Some((i, guid_bytes(&v.clsid)?))).collect();
+    if !wanted.is_empty() {
+        r.log(format!("Searching the volume's DLLs for {} built-in visualization(s)…", wanted.len()));
+        let hits = scan_for_guids(&volume, &wanted.iter().map(|w| w.1).collect::<Vec<_>>(), r);
+        for ((i, _), files) in wanted.iter().zip(hits) {
+            let v = &mut found[*i];
+            lookup.push(format!("{} {}: its class id is inside {}", v.name, v.clsid, if files.is_empty() { "no DLL".into() } else { files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>().join(", ") }));
+            let mut c: Vec<String> = files.iter().map(|f| f.to_string_lossy().into_owned()).collect();
+            for old in std::mem::take(&mut v.candidates) {
+                if !c.iter().any(|x| x.eq_ignore_ascii_case(&old)) {
+                    c.push(old);
+                }
+            }
+            v.dll = c[0].clone();
+            v.candidates = c;
+        }
+    }
     let bin = p.out.join("visualizations").join("bin");
     std::fs::create_dir_all(&bin)?;
     let _ = std::fs::write(p.out.join("visualizations").join("lookup.txt"), lookup.join("\r\n"));
@@ -448,6 +466,61 @@ pub fn imports_of(b: &[u8]) -> Vec<String> {
     out
 }
 
+/// "{6BF52A52-394A-11D3-B153-00C04F79FAA6}" → the 16 bytes a binary stores.
+pub fn guid_bytes(s: &str) -> Option<[u8; 16]> {
+    let h: String = s.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+    if h.len() != 32 {
+        return None;
+    }
+    let byte = |i: usize| u8::from_str_radix(&h[i * 2..i * 2 + 2], 16).ok();
+    let mut b = [0u8; 16];
+    for (k, i) in [3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15].into_iter().enumerate() {
+        b[k] = byte(i)?;
+    }
+    Some(b)
+}
+
+/// Every DLL in the player's folders that contains each class id, the player's own files
+/// first. Each file is read once for all ids.
+fn scan_for_guids(volume: &Path, guids: &[[u8; 16]], r: &Reporter) -> Vec<Vec<PathBuf>> {
+    let mut files: Vec<PathBuf> = vec![];
+    for dir in PLAYER_DIRS {
+        let Some(d) = find_path_ci(volume, dir) else { continue };
+        for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+            let f = e.path();
+            let ext = f.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+            if matches!(ext.as_str(), "dll" | "ocx" | "ax") && f.is_file() && !files.contains(&f) {
+                files.push(f);
+            }
+        }
+    }
+    let rank = |f: &PathBuf| {
+        let n = f.file_name().unwrap().to_string_lossy().to_lowercase();
+        if n.contains("vis") { 0 } else if n.starts_with("wmp") || n.starts_with("mp") { 1 } else { 2 }
+    };
+    files.sort_by_key(|f| rank(f));
+    let finders: Vec<memchr::memmem::Finder> = guids.iter().map(|g| memchr::memmem::Finder::new(g)).collect();
+    let mut hits = vec![vec![]; guids.len()];
+    for (i, f) in files.iter().enumerate() {
+        if r.cancelled() {
+            break;
+        }
+        if i % 25 == 0 {
+            r.progress(i, files.len(), format!("Searching {}", f.file_name().unwrap().to_string_lossy()));
+        }
+        if f.metadata().map(|m| m.len() > 80 << 20).unwrap_or(true) {
+            continue;
+        }
+        let Ok(b) = std::fs::read(f) else { continue };
+        for (k, fd) in finders.iter().enumerate() {
+            if fd.find(&b).is_some() {
+                hits[k].push(f.clone());
+            }
+        }
+    }
+    hits
+}
+
 /// The PE header's machine field says 0x14c for a 32-bit x86 DLL.
 pub fn is_32bit(dll: &Path) -> bool {
     let Ok(b) = std::fs::read(dll) else { return false };
@@ -479,6 +552,7 @@ mod tests {
         assert!(on_volume("%SystemRoot%\\System32\\wmp.dll", &v, false).is_file());
         assert!(on_volume("wmp.dll", &v, false).is_file());
         assert_eq!(display_name("Bars", &v), "Bars");
+        assert_eq!(guid_bytes("{6BF52A52-394A-11D3-B153-00C04F79FAA6}").unwrap(), [0x52, 0x2A, 0xF5, 0x6B, 0x4A, 0x39, 0xD3, 0x11, 0xB1, 0x53, 0x00, 0xC0, 0x4F, 0x79, 0xFA, 0xA6]);
         let w = std::fs::read("target/i686-pc-windows-gnu/release/skinlab.exe").unwrap_or_default();
         if !w.is_empty() {
             let i = imports_of(&w);
