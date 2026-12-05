@@ -163,6 +163,119 @@ public class SkinLabExport extends GhidraScript {
 }
 "#;
 
+/// Runs before Ghidra's analysis: reports the Java memory limit, hands over the debug
+/// symbols, and switches off the address-table search that runs out of memory on big DLLs.
+const PREPARE: &str = r#"// Prepares the analysis. Written by Kororythm SkinLab.
+// Arguments: <pdb file or ->
+// @category SkinLab
+import ghidra.app.script.GhidraScript;
+import ghidra.app.plugin.core.analysis.PdbUniversalAnalyzer;
+import java.io.File;
+
+public class SkinLabPrepare extends GhidraScript {
+    @Override
+    public void run() throws Exception {
+        String[] a = getScriptArgs();
+        println("SkinLab: Java may use " + (Runtime.getRuntime().maxMemory() >> 20) + " MB");
+        if (a.length > 0 && !a[0].equals("-") && new File(a[0]).isFile()) {
+            PdbUniversalAnalyzer.setPdbFileOption(currentProgram, new File(a[0]));
+            println("SkinLab: using debug symbols " + a[0]);
+        } else {
+            println("SkinLab: no debug symbols, names will be generic");
+        }
+        long size = currentProgram.getMemory().getSize();
+        if (size > 4L * 1024 * 1024) {
+            setAnalysisOption(currentProgram, "Create Address Tables", "false");
+            println("SkinLab: big file (" + (size >> 20) + " MB): address-table search switched off");
+        }
+    }
+}
+"#;
+
+/// The PDB a DLL was built with, from its CodeView debug record: (file name, id), the id
+/// being the GUID then the age in hex, as symbol servers file them.
+pub fn pdb_id(b: &[u8]) -> Option<(String, String)> {
+    let u16_at = |o: usize| b.get(o..o + 2).map(|x| u16::from_le_bytes([x[0], x[1]]) as usize);
+    let u32_at = |o: usize| b.get(o..o + 4).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]) as usize);
+    let pe = u32_at(0x3c)?;
+    if b.get(pe..pe + 4)? != b"PE\0\0" {
+        return None;
+    }
+    let (nsec, optsize) = (u16_at(pe + 6)?, u16_at(pe + 20)?);
+    let opt = pe + 24;
+    let dirs = opt + if u16_at(opt)? == 0x20b { 112 } else { 96 };
+    let (rva, size) = (u32_at(dirs + 6 * 8)?, u32_at(dirs + 6 * 8 + 4)?);
+    let off = |r: usize| {
+        (0..nsec).find_map(|i| {
+            let h = opt + optsize + i * 40;
+            let (vs, va, rs, rp) = (u32_at(h + 8)?, u32_at(h + 12)?, u32_at(h + 16)?, u32_at(h + 20)?);
+            (r >= va && r < va + vs.max(rs)).then(|| r - va + rp)
+        })
+    };
+    let dir = off(rva)?;
+    for i in 0..size / 28 {
+        let e = dir + i * 28;
+        if u32_at(e + 12)? != 2 {
+            continue; // not CodeView
+        }
+        let p = u32_at(e + 24)?;
+        if b.get(p..p + 4)? != b"RSDS" {
+            continue;
+        }
+        let g = b.get(p + 4..p + 20)?;
+        let age = u32_at(p + 20)?;
+        let name_end = b[p + 24..].iter().position(|c| *c == 0)? + p + 24;
+        let full = String::from_utf8_lossy(&b[p + 24..name_end]).into_owned();
+        let name = full.rsplit(['\\', '/']).next().unwrap_or(&full).to_string();
+        let id = format!(
+            "{:08X}{:04X}{:04X}{}{:X}",
+            u32::from_le_bytes([g[0], g[1], g[2], g[3]]),
+            u16::from_le_bytes([g[4], g[5]]),
+            u16::from_le_bytes([g[6], g[7]]),
+            g[8..16].iter().map(|x| format!("{x:02X}")).collect::<String>(),
+            age
+        );
+        return Some((name, id));
+    }
+    None
+}
+
+/// Microsoft's public debug symbols for one of its DLLs (function and class names), from
+/// its symbol server, kept in tools\symbols. None when there are none or no internet.
+fn symbols(dll: &Path, tools: &Path, r: &Reporter) -> Option<PathBuf> {
+    const AGENT: &str = "Microsoft-Symbol-Server/10.0.0.0";
+    let b = std::fs::read(dll).ok()?;
+    let Some((name, id)) = pdb_id(&b) else {
+        r.log("    no debug-symbol record in this DLL");
+        return None;
+    };
+    let dir = tools.join("symbols").join(&name).join(&id);
+    let pdb = dir.join(&name);
+    let is_pdb = |f: &Path| std::fs::read(f).map(|x| x.starts_with(b"Microsoft C/C++ MSF 7.00")).unwrap_or(false);
+    if is_pdb(&pdb) {
+        r.log(format!("    debug symbols: {} (already downloaded)", pdb.display()));
+        return Some(pdb);
+    }
+    let base = format!("https://msdl.microsoft.com/download/symbols/{name}/{id}");
+    match download::fetch_as(&format!("{base}/{name}"), &pdb, r, &format!("Microsoft's debug symbols for {name}"), AGENT) {
+        Ok(()) if is_pdb(&pdb) => return Some(pdb),
+        Ok(()) => {}
+        Err(e) => r.log(format!("    {e:#}")),
+    }
+    // The older compressed form: name.pd_ (a cabinet), opened with Windows' expand.exe.
+    let packed_name = format!("{}_", &name[..name.len().saturating_sub(1)]);
+    let packed = dir.join(&packed_name);
+    if download::fetch_as(&format!("{base}/{packed_name}"), &packed, r, &format!("debug symbols {packed_name}"), AGENT).is_ok() {
+        let _ = download::command(Path::new("expand.exe")).arg(&packed).arg(&pdb).status();
+        if is_pdb(&pdb) {
+            return Some(pdb);
+        }
+    }
+    let _ = std::fs::remove_file(&pdb);
+    r.log(format!("    Microsoft's server has no debug symbols for {name}: names will be generic"));
+    None
+}
+
 /// Finds Ghidra's headless launcher. It may sit right in the folder (C:\ghidra) or one or
 /// two folders down (C:\ghidra\ghidra_11.4_PUBLIC), as the zip unpacks that way.
 pub fn find_ghidra(chosen: Option<&Path>) -> Option<PathBuf> {
@@ -275,6 +388,17 @@ fn physical_memory() -> Option<u64> {
     Some(kb * 1024)
 }
 
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn reads_the_debug_symbol_id() {
+        let f = std::path::Path::new("/mnt/user-data/uploads/Kororythm SkinLab/visualizations/bin/mpvis.DLL");
+        if let Ok(b) = std::fs::read(f) {
+            assert_eq!(super::pdb_id(&b), Some(("mpvis.pdb".into(), "FF680FE34BC34887A879225444E84CE32".into())));
+        }
+    }
+}
+
 pub fn study(p: &Project, m: &mut Manifest, r: &Reporter, ghidra_dir: Option<&Path>) -> Result<()> {
     let Some(headless) = find_ghidra(ghidra_dir) else {
         match ghidra_dir.filter(|d| !d.as_os_str().is_empty()) {
@@ -294,6 +418,7 @@ pub fn study(p: &Project, m: &mut Manifest, r: &Reporter, ghidra_dir: Option<&Pa
     let scripts = p.tools_dir().join("ghidra_scripts");
     std::fs::create_dir_all(&scripts)?;
     std::fs::write(scripts.join("SkinLabExport.java"), SCRIPT)?;
+    std::fs::write(scripts.join("SkinLabPrepare.java"), PREPARE)?;
     // Each DLL once, even when several visualizations live in it, with their class ids.
     let mut dlls: Vec<(String, PathBuf, Vec<String>)> = vec![];
     for v in m.visualizations.iter().filter(|v| !v.copied.is_empty()) {
@@ -318,8 +443,9 @@ pub fn study(p: &Project, m: &mut Manifest, r: &Reporter, ghidra_dir: Option<&Pa
         std::fs::create_dir_all(&out)?;
         let proj = p.tools_dir().join("ghidra_project");
         std::fs::create_dir_all(&proj)?;
+        let pdb = symbols(dll, &p.tools_dir(), r);
         let stamp = out.join("done.txt");
-        let key = format!("{}\n{}\n{}", dll.display(), std::fs::metadata(dll).map(|m| m.len()).unwrap_or(0), SCRIPT.len());
+        let key = format!("{}\n{}\n{}\n{}", dll.display(), std::fs::metadata(dll).map(|m| m.len()).unwrap_or(0), SCRIPT.len() + PREPARE.len(), pdb.as_ref().map(|p| p.display().to_string()).unwrap_or_default());
         if std::fs::read_to_string(&stamp).ok().as_deref() == Some(key.as_str()) && out.join("functions.c").metadata().map(|m| m.len() > 0).unwrap_or(false) {
             r.log(format!("  {name}: already studied ({})", out.display()));
             done += 1;
@@ -352,19 +478,28 @@ pub fn study(p: &Project, m: &mut Manifest, r: &Reporter, ghidra_dir: Option<&Pa
             .arg("-import").arg(dll)
             .arg("-overwrite")
             .arg("-scriptPath").arg(&scripts)
+            .arg("-preScript").arg("SkinLabPrepare.java").arg(pdb.as_deref().unwrap_or(Path::new("-")))
             .arg("-postScript").arg("SkinLabExport.java").arg(&out).arg(ids.join(","))
             .arg("-deleteProject")
             .status()
             .context("couldn't start Ghidra")?;
+        let log_text = std::fs::read_to_string(&log_file).unwrap_or_default();
+        // Our own notes from inside Ghidra (memory limit, symbols, analysis switches).
+        for l in log_text.lines().filter(|l| l.contains("SkinLab:")) {
+            r.log(format!("    {}", l[l.find("SkinLab:").unwrap() + 9..].trim_end_matches(|c: char| c == ')' || c.is_whitespace()).trim_end_matches("(GhidraScript").trim()));
+        }
         if status.success() && out.join("functions.c").metadata().map(|m| m.len() > 0).unwrap_or(false) {
             done += 1;
             let _ = std::fs::write(&stamp, &key);
             r.log(format!("    notes in {}", out.display()));
         } else {
-            let tail: Vec<String> = std::fs::read_to_string(&log_file).unwrap_or_default().lines().filter(|l| !l.trim().is_empty()).map(String::from).collect();
-            r.log(format!("    Ghidra didn't finish on {name}. Last lines of {}:", log_file.display()));
-            for l in tail.iter().rev().take(6).rev() {
-                r.log(format!("      {l}"));
+            // The reason, not the Java stack: its ERROR lines, else the last lines.
+            let errors: Vec<&str> = log_text.lines().filter(|l| l.starts_with("ERROR")).collect();
+            let tail: Vec<&str> = log_text.lines().filter(|l| !l.trim().is_empty()).collect();
+            let show = if errors.is_empty() { &tail } else { &errors };
+            r.log(format!("    Ghidra didn't finish on {name} (full log: {}):", log_file.display()));
+            for l in show.iter().rev().take(4).rev() {
+                r.log(format!("      {}", l.chars().take(240).collect::<String>()));
             }
             m.warnings.push(format!("Ghidra didn't finish on {name}"));
         }

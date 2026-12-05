@@ -14,8 +14,13 @@ pub const FFMPEG_URL: &str = "https://github.com/yt-dlp/FFmpeg-Builds/releases/d
 
 /// Downloads url into file, reporting progress.
 pub fn fetch(url: &str, file: &Path, r: &Reporter, what: &str) -> Result<()> {
+    fetch_as(url, file, r, what, concat!("Kororythm-SkinLab/", env!("CARGO_PKG_VERSION")))
+}
+
+/// The same, with a given User-Agent (Microsoft's symbol server expects its own).
+pub fn fetch_as(url: &str, file: &Path, r: &Reporter, what: &str, agent: &str) -> Result<()> {
     r.log(format!("Downloading {what} from {url}"));
-    let res = ureq::get(url).call().with_context(|| format!("couldn't download {what}"))?;
+    let res = ureq::get(url).set("User-Agent", agent).call().with_context(|| format!("couldn't download {what}"))?;
     let total: usize = res.header("Content-Length").and_then(|v| v.parse().ok()).unwrap_or(0);
     let mut rd = res.into_reader();
     if let Some(d) = file.parent() {
