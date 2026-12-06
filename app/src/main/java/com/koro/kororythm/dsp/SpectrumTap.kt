@@ -20,6 +20,11 @@ object SpectrumTap : TeeAudioProcessor.AudioBufferSink {
 
     private val queue = ConcurrentLinkedQueue<VizFrame>()
     @Volatile private var analyzer: SpectrumAnalyzer? = null
+    @Volatile private var levels: LevelsAnalyzer? = null
+    private val levelQueue = ConcurrentLinkedQueue<ByteArray>()
+
+    /** Battery is on screen: only then are TimedLevels worked out. */
+    @Volatile var wantLevels = false
     private var channels = 2
     private var encoding = C.ENCODING_PCM_16BIT
     private var mono = FloatArray(0)
@@ -28,7 +33,9 @@ object SpectrumTap : TeeAudioProcessor.AudioBufferSink {
         channels = channelCount.coerceAtLeast(1)
         this.encoding = encoding
         analyzer = if (sampleRateHz > 0) SpectrumAnalyzer(sampleRateHz) else null
+        levels = if (sampleRateHz > 0) LevelsAnalyzer(sampleRateHz) else null
         queue.clear()
+        levelQueue.clear()
     }
 
     override fun handleBuffer(buffer: ByteBuffer) {
@@ -41,12 +48,22 @@ object SpectrumTap : TeeAudioProcessor.AudioBufferSink {
         }
         val frames = b.remaining() / (bytesPerSample * channels)
         if (mono.size < frames) mono = FloatArray(frames)
+        val lv = if (wantLevels) levels else null
         for (f in 0 until frames) {
             var sum = 0f
+            var first = 0f
+            var last = 0f
             for (c in 0 until channels) {
-                sum += if (bytesPerSample == 2) b.getShort() / 32768f else b.getFloat()
+                val v = if (bytesPerSample == 2) b.getShort() / 32768f else b.getFloat()
+                if (c == 0) first = v
+                last = v
+                sum += v
             }
             mono[f] = sum / channels
+            lv?.feed(first, last) { lvl ->
+                levelQueue.add(lvl)
+                while (levelQueue.size > MAX_QUEUED / 2) levelQueue.poll()
+            }
         }
         a.feed(mono, frames) { frame ->
             queue.add(frame)
@@ -57,5 +74,8 @@ object SpectrumTap : TeeAudioProcessor.AudioBufferSink {
     /** Takes the next frame, or null if none are waiting. */
     fun poll(): VizFrame? = queue.poll()
 
-    fun clear() = queue.clear()
+    /** Takes the next TimedLevel (30 a second of audio), or null if none are waiting. */
+    fun pollLevels(): ByteArray? = levelQueue.poll()
+
+    fun clear() { queue.clear(); levelQueue.clear() }
 }

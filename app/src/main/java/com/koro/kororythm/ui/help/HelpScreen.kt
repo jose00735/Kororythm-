@@ -54,6 +54,10 @@ object HelpNav {
 }
 
 val WHATS_NEW = listOf(
+    HelpTopic("Battery, from Windows Media Player 12", "STYLE ▸ Prism, then tap the screen ▸ BATTERY ▾", listOf(
+        "The Prism layout now shows Battery, the visualization of Windows Media Player 12, rewritten from its own code at your phone's full resolution.",
+        "All 25 presets (brightsphere, sepiaswirl, the world…) or Randomization, which changes preset every 20–40 seconds. The Prism light show is still there in the same list.",
+    ), HelpGo.STYLE, "OPEN STYLE"),
     HelpTopic("Faster sync", "LIBRARY ▸ ⇅", listOf(
         "Three songs move at a time, and syncing goes on with the screen locked.",
         "It picks the fastest link to the PC by itself: USB tethering, then the USB cable, then Wi-Fi. The speed and the link show while it works.",
@@ -77,7 +81,7 @@ val TOPICS = listOf(
         "On the Classic player, SAVE ☰ turns the queue into a playlist.",
     ), HelpGo.LIBRARY, "OPEN LIBRARY", "queue play next playlist tabs"),
     HelpTopic("Layouts and skins", "STYLE (top of the player)", listOf(
-        "Layouts: Classic (Winamp), Cover Stage (cover flow), Pod (iPod with click wheel) and Prism (light show with a Windows 7 control bar).",
+        "Layouts: Classic (Winamp), Cover Stage (cover flow), Pod (iPod with click wheel) and Prism (full screen with a Windows 7 control bar, showing Battery from Windows Media Player 12 or the Prism light show: tap the screen ▸ BATTERY ▾ to choose).",
         "Skins: Neon, HiFi, Pod, Chrome Deck.",
         "Pod: turn the wheel to move, centre to open or play, MENU to go back; Music ▸ Playlists, Artists, Albums, Songs, Genres, Decades.",
     ), HelpGo.STYLE, "OPEN STYLE", "classic cover pod prism skin look wheel"),

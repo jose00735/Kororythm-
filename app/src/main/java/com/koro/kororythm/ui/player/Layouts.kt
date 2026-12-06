@@ -53,7 +53,7 @@ enum class PlayerLayoutId(val label: String, val blurb: String) {
     CLASSIC("CLASSIC", "Winamp-style windows: player, equalizer, playlist"),
     COVER("COVER STAGE", "The album art, big, over its own blurred colours"),
     POD("POD", "Pocket-player screen and a working click wheel"),
-    PRISM("PRISM", "Full-screen light show that dances to the music"),
+    PRISM("PRISM", "Full screen: Battery (Media Player 12) or the Prism light show"),
 }
 
 /** The layout in use, remembered like the skin. */

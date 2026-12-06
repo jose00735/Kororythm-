@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -46,6 +47,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import com.koro.kororythm.ui.viz.battery.BatteryPresets
+import com.koro.kororythm.ui.viz.battery.BatteryView
+import com.koro.kororythm.ui.viz.battery.VisChoice
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -186,6 +190,39 @@ fun CoverLayout(st: PlayerUiState, actions: PlayerActions, hooks: LayoutHooks, p
     }
 }
 
+/** Picks the Prism layout's visualization: the light show, or Battery and its preset. */
+@Composable
+private fun VisPicker(onClose: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val presets = remember { BatteryPresets.all(ctx).map { it.name } }
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)).pointerInput(Unit) { detectTapGestures { onClose() } },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            Modifier.systemBarsPadding().padding(24.dp).fillMaxWidth()
+                .background(Color(0xF0101418), RoundedCornerShape(10.dp)).padding(vertical = 10.dp),
+        ) {
+            NeonText("VISUALIZATION", Modifier.padding(horizontal = 18.dp, vertical = 6.dp), size = 12.sp, weight = FontWeight.Bold, spacing = 3.sp, color = Color.White, glow = null)
+            val rows = listOf<Pair<String, () -> Unit>>(
+                "Prism light show" to { VisChoice.set(ctx, battery = false) },
+                "Battery · Randomization" to { VisChoice.set(ctx, battery = true, preset = VisChoice.RANDOM) },
+            ) + presets.map { name -> "Battery · $name" to { VisChoice.set(ctx, battery = true, preset = name) } }
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 520.dp)) {
+                items(rows.size) { i ->
+                    val (label, pick) = rows[i]
+                    val on = when (i) { 0 -> !VisChoice.battery; 1 -> VisChoice.battery && VisChoice.preset == VisChoice.RANDOM; else -> VisChoice.battery && VisChoice.preset == presets[i - 2] }
+                    NeonText(
+                        (if (on) "● " else "   ") + label,
+                        Modifier.fillMaxWidth().clickable { pick(); onClose() }.padding(horizontal = 18.dp, vertical = 9.dp),
+                        size = 14.sp, color = if (on) Neon.Cyan else Color(0xFFD7E3EA), glow = null,
+                    )
+                }
+            }
+        }
+    }
+}
+
 // ============================================================================================
 // PRISM: full-screen feedback light show
 // ============================================================================================
@@ -222,28 +259,40 @@ fun PrismLayout(st: PlayerUiState, actions: PlayerActions, viz: VizState, hooks:
                         energy.feed(viz.bars)
                         // Keep it gently alive when the music is paused.
                         val idle = if (playing) 0f else 0.12f
-                        engine.step(dt, maxOf(energy.bass, idle), maxOf(energy.mid, idle), maxOf(energy.high, idle * 0.5f))
-                        tick++
+                        if (!VisChoice.battery) { // Battery draws itself
+                            engine.step(dt, maxOf(energy.bass, idle), maxOf(energy.mid, idle), maxOf(energy.high, idle * 0.5f))
+                            tick++
+                        }
                     }
                 }
             }
         }
-        Canvas(
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        remember { if (!preview) VisChoice.load(ctx); true }
+        val battery = !preview && VisChoice.battery
+        var picker by remember { mutableStateOf(false) }
+        if (battery) {
+            // Battery, Windows Media Player 12's visualization (ui/viz/battery).
+            BatteryView(VisChoice.preset, Modifier.fillMaxSize())
+        } else {
+            Canvas(Modifier.fillMaxSize()) {
+                tick // redraw on every new frame
+                drawImage(
+                    engine.bitmap.asImageBitmap(),
+                    dstOffset = IntOffset.Zero,
+                    dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                    filterQuality = FilterQuality.Low,
+                )
+            }
+        }
+        Box(
             Modifier.fillMaxSize().pointerInput(Unit) {
                 detectTapGestures(
                     onTap = { controls = !controls; lastTouch = System.currentTimeMillis() },
                     onDoubleTap = { actions.playPause() },
                 )
             },
-        ) {
-            tick // redraw on every new frame
-            drawImage(
-                engine.bitmap.asImageBitmap(),
-                dstOffset = IntOffset.Zero,
-                dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-                filterQuality = FilterQuality.Low,
-            )
-        }
+        )
         // Controls hide again after a few seconds.
         LaunchedEffect(controls, lastTouch) {
             if (controls && frozenFrames == null) { delay(4500); controls = false }
@@ -266,8 +315,16 @@ fun PrismLayout(st: PlayerUiState, actions: PlayerActions, viz: VizState, hooks:
             }
         }
         AnimatedVisibility(controls, Modifier.align(Alignment.TopCenter), enter = fadeIn(), exit = fadeOut()) {
-            LayoutTopBar(hooks, Modifier.systemBarsPadding().padding(12.dp), ink = Color.White)
+            Column(Modifier.systemBarsPadding().padding(12.dp)) {
+                LayoutTopBar(hooks, ink = Color.White)
+                Spacer(Modifier.height(10.dp))
+                NeonButton(
+                    if (VisChoice.battery) "BATTERY · ${VisChoice.preset.uppercase()} ▾" else "PRISM LIGHT SHOW ▾",
+                    { picker = true; lastTouch = System.currentTimeMillis() },
+                )
+            }
         }
+        if (picker) VisPicker(onClose = { picker = false })
         // The gesture hint shows once, when the layout opens, then gets out of the way.
         var hint by remember { mutableStateOf(frozenFrames == null) }
         LaunchedEffect(Unit) { if (hint) { delay(3500); hint = false } }
