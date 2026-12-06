@@ -2,6 +2,8 @@ package wmp12
 
 import (
 	"bytes"
+	"image"
+	"image/color"
 	"image/png"
 	"os"
 	"testing"
@@ -46,5 +48,25 @@ func TestFindClimbsOutOfAPickedSubfolder(t *testing.T) {
 	os.MkdirAll(d+"/wmp12-skin", 0o755)
 	if _, st := Find(d + "/wmp12-skin"); !st.Found || st.Dir != d {
 		t.Fatalf("%+v", st)
+	}
+}
+
+func TestResizeKeepsEdgesClean(t *testing.T) {
+	src := image.NewNRGBA(image.Rect(0, 0, 8, 8))
+	for y := 2; y < 6; y++ {
+		for x := 2; x < 6; x++ {
+			src.SetNRGBA(x, y, color.NRGBA{255, 255, 255, 255})
+		}
+	}
+	out := Resize(src, 10, 10)
+	if out.Bounds().Dx() != 10 {
+		t.Fatal(out.Bounds())
+	}
+	// semi-transparent edge pixels stay white, not grey (premultiplied filtering)
+	for _, p := range [][2]int{{2, 5}, {7, 5}} {
+		c := out.NRGBAAt(p[0], p[1])
+		if c.A > 20 && c.R < 230 {
+			t.Fatalf("edge pixel %v went dark: %v", p, c)
+		}
 	}
 }

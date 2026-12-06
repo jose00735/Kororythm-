@@ -24,6 +24,7 @@ const TOPICS = [
 const WHATS_NEW = {
   version: "2.4",
   items: [
+    ["Sharper Media Player 12 (2.4.2)", "On scaled screens (125 %, 150 %…) every picture is now made at exactly your screen's pixel size from SkinLab's 4x copies, and sits on whole pixels, so nothing is blurred by the browser. The seek bar's blue line now starts where the song does.", null, null],
     ["Real Windows 7 glass (2.4.1)", "The Media Player 12 window is see-through and blurred like Aero: Windows blurs what's behind it, tinted with your own Windows 7 glass colour and streaks. With SkinLab 0.1.8 it also uses Windows 7's real minimise / maximise / close buttons and their glow.", "TRY IT", layout("wmp12")],
     ["Media Player 12 layout", "A new layout that is Windows Media Player 12 — its glass frame, the round play orb, the joined buttons that light up one at a time, the seek and volume sliders — drawn with the player's own images, taken from your Windows 7 with Kororythm SkinLab. Ctrl+5.", "TRY IT", layout("wmp12")],
     ["Faster sync (2.3.2)", "Three songs move at a time, the phone keeps syncing with its screen locked, and it picks the fastest link to this PC by itself (USB tethering, then the USB cable, then Wi-Fi). The Sync window shows the speed and the link.", "OPEN SYNC", open("sync")],

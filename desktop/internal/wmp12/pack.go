@@ -10,9 +10,12 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
+	_ "image/jpeg"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -78,6 +81,54 @@ var nameOK = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`)
 
 // ErrMissing is returned for an image the folder doesn't have.
 var ErrMissing = errors.New("not in the SkinLab folder")
+
+// Sized returns a player image as PNG at exactly ratio × its original size (the
+// screen's pixels per CSS pixel, e.g. 1.25 or 1.5): made from SkinLab's 4x
+// Real-ESRGAN copy with a Lanczos filter, so the browser draws it 1:1 and it stays
+// as sharp as the screen allows. Ratio 1 is the untouched original.
+func (p *Pack) Sized(name string, ratio float64) ([]byte, error) {
+	if ratio <= 1.01 || ratio > 4 {
+		return p.Image(name, 1)
+	}
+	key := fmt.Sprintf("%s@r%.3f", name, ratio)
+	p.mu.Lock()
+	if b, ok := p.cache[key]; ok {
+		p.mu.Unlock()
+		return b, nil
+	}
+	p.mu.Unlock()
+	orig, err := p.Image(name, 1)
+	if err != nil {
+		return nil, err
+	}
+	o, _, err := image.Decode(bytes.NewReader(orig))
+	if err != nil {
+		return nil, err
+	}
+	big, err := p.Image(name, 4)
+	if err != nil {
+		return orig, nil
+	}
+	src, _, err := image.Decode(bytes.NewReader(big))
+	if err != nil {
+		return orig, nil
+	}
+	w := int(math.Round(float64(o.Bounds().Dx()) * ratio))
+	h := int(math.Round(float64(o.Bounds().Dy()) * ratio))
+	var out image.Image = src
+	if src.Bounds().Dx() != w || src.Bounds().Dy() != h {
+		out = Resize(src, w, h)
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, out); err != nil {
+		return nil, err
+	}
+	b := buf.Bytes()
+	p.mu.Lock()
+	p.cache[key] = b
+	p.mu.Unlock()
+	return b, nil
+}
 
 // Image returns a player image as PNG. scale 2 or 4 prefers SkinLab's upscaled
 // copy (Real-ESRGAN) and falls back to the original.

@@ -10,9 +10,13 @@ import { createBrowser } from "./win-library.js";
 import { prismEngine, energy } from "./prism.js";
 import { dragBy } from "./win-prism.js";
 
-// Sharper upscaled copies (SkinLab's Real-ESRGAN pass) on high-DPI screens.
-const SCALE = devicePixelRatio > 2.2 ? 4 : devicePixelRatio > 1.05 ? 2 : 1;
-const img = (n, s = SCALE) => `/api/wmp12/img/${n}${s > 1 ? `?s=${s}` : ""}`;
+// On a scaled screen (125 %, 150 %…) every picture is made at exactly the screen's
+// pixel size from SkinLab's 4x Real-ESRGAN copy, so the browser draws it 1:1.
+const R = Math.round(devicePixelRatio * 100) / 100;
+const SCALE = R > 1.01 ? R : 1;
+const img = (n, s = SCALE) => `/api/wmp12/img/${n}${s > 1.01 ? `?d=${s}` : ""}`;
+/** Rounds a length to whole screen pixels (a picture between pixels is blurred). */
+const snap = (v) => Math.round(v * devicePixelRatio) / devicePixelRatio;
 const url = (n, s) => `url("${img(n, s)}")`;
 
 const cache = new Map();
@@ -110,24 +114,27 @@ function buttonGroup({ w, h, normal, hover, down, map, buttons, cls = "" }) {
     if (p.glyphName === name) return;
     p.glyphName = name;
     load(name, 1).then((i) => {
-      p.glyph.style.cssText = `width:${i.naturalWidth}px;height:${i.naturalHeight}px;left:${p.cx - i.naturalWidth / 2}px;top:${p.cy - i.naturalHeight / 2}px;background-image:${url(name)}`;
+      p.glyph.style.cssText = `width:${i.naturalWidth}px;height:${i.naturalHeight}px;left:${snap(p.cx - i.naturalWidth / 2)}px;top:${snap(p.cy - i.naturalHeight / 2)}px;background-image:${url(name)}`;
     }).catch(() => {});
   }
   return { el: box, setGlyph, onOver: (f) => { buttonsOver = f; }, part: (k) => parts[k] };
 }
 
 /** The player's slider: a track picture, a fill, and a thumb with hover/pressed pictures. */
-function wmSlider({ cls, track, fill, thumbs, thumbW, height, onInput, onChange, title, hideThumb = false }) {
-  const t = el("div", { class: "wm-track", style: `background-image:${url(track)}` });
-  const f = fill ? el("div", { class: "wm-fill", style: `background-image:${url(fill)}` }) : null;
+function wmSlider({ cls, track, fill, thumbs, thumbW, height, onInput, onChange, title, hideThumb = false, nine = 0 }) {
+  // nine: the track and fill pictures have rounded ends this wide, kept as they are while the middle stretches
+  const pic = (n) => nine ? `border-style:solid;border-width:0 ${nine}px;border-image:${url(n)} 0 ${nine * SCALE} fill / 0 ${nine}px stretch` : `background-image:${url(n)}`;
+  const t = el("div", { class: "wm-track", style: pic(track) });
+  const f = fill ? el("div", { class: "wm-fill", style: pic(fill) }) : null;
   const th = el("div", { class: "wm-thumb", style: `width:${thumbW}px;height:${height}px;background-image:${url(thumbs[0])}` });
   const box = el("div", { class: `wm-slider ${cls} ${hideThumb ? "hide-thumb" : ""}`, title, role: "slider", tabindex: "0", "aria-label": title, style: `height:${height}px` }, t, f, th);
   let v = 0, drag = false;
   const set = (x) => {
     v = Math.max(0, Math.min(1, x));
     const W = box.clientWidth - thumbW;
-    th.style.left = `${v * W}px`;
-    if (f) f.style.width = `${v * W + thumbW / 2}px`;
+    th.style.left = `${snap(v * W)}px`;
+    if (f) f.style.width = `${Math.max(2 * nine, snap(v * W + thumbW / 2))}px`;
+    if (f) f.style.visibility = v > 0.001 ? "visible" : "hidden";
     box.setAttribute("aria-valuenow", String(Math.round(v * 100)));
   };
   const at = (e) => { const r = box.getBoundingClientRect(); return (e.clientX - r.left - thumbW / 2) / (r.width - thumbW); };
@@ -154,7 +161,7 @@ function spriteButton(sprite, count, label, onclick, { cls = "", hoverFrame = 1,
   Promise.all([frame(sprite, count, hoverFrame), frame(sprite, count, downFrame)]).then(([h, d]) => {
     b.style.setProperty("--hov", `url("${h}")`);
     b.style.setProperty("--dn", `url("${d}")`);
-    b.style.setProperty("--edge", `${edge * (SCALE > 1 ? SCALE : 1)}`);
+    b.style.setProperty("--edge", `${edge * SCALE}`);
     b.style.setProperty("--edgepx", `${edge}px`);
   }).catch(() => {});
   return b;
@@ -392,7 +399,7 @@ export function wmp12Window(root) {
   const body = el("div", { class: "wm-body" }, tree, el("div", { class: "wm-centre" }, libPane, nowPane), listPane);
 
   // ---- transport bar (glass) ----
-  const seek = wmSlider({ cls: "wm-seek", track: "4159", fill: "3881", thumbs: ["3883", "3884", "3884"], thumbW: 16, height: 9, title: "Seek", hideThumb: true,
+  const seek = wmSlider({ cls: "wm-seek", track: "4159", fill: "3881", thumbs: ["3883", "3884", "3884"], thumbW: 16, height: 9, title: "Seek", hideThumb: true, nine: 5,
     onChange: (v) => cmd("seek", { ms: Math.round(v * (tick.durationMs || 0)) }) });
   const vol = wmSlider({ cls: "wm-vol", track: "5240", thumbs: ["3885", "3886", "3887"], thumbW: 14, height: 23, title: "Volume", onInput: (v) => cmd("volume", { v }) });
   const shuffle = buttonGroup({ w: 25, h: 25, normal: "4723", hover: "4724", down: "4725", map: "4726", buttons: { "#ff0000": { title: "Turn shuffle on", glyph: "4175", onclick: () => cmd("shuffle", { on: !st?.shuffle }) } } });
@@ -512,6 +519,13 @@ export function wmp12Window(root) {
 
   const client = el("div", { class: "wm-client", style: `--libbg:${url("LIBRARY_BACKGROUND7_PNG", 1)}` }, commandBar, body, transBar);
   root.append(el("div", { class: "wm-frame" }, caption, address, client, packNote, el("div", { class: "wm-grip", title: "Resize" })));
+  for (const n of ["5350", "5351", "5352", "5353", "COMMAND_BAR_BG_PNG", "BASKET_CB_BG_PNG", "LBG_TOP_PNG", "BASKET_BG_BOTTOM_PNG", "BASKET_TITLE_SEPARATOR_PNG", "5321"]) root.style.setProperty(`--i-${n}`, url(n));
+  // keep the capsule (and so every button on it) on whole screen pixels
+  new ResizeObserver(() => {
+    capsule.style.transform = "";
+    const x = capsule.getBoundingClientRect().left;
+    capsule.style.transform = `translateX(${snap(x) - x}px)`;
+  }).observe(transBar);
   setupGrip(root.querySelector(".wm-grip"));
   renderTree(); renderTabs(); renderCrumbs("albums");
   showPackInfo(false);

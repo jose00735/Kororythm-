@@ -64,8 +64,14 @@ func (a *App) wmpRoutes(mux *http.ServeMux) {
 			http.Error(w, "no SkinLab folder", http.StatusNotFound)
 			return
 		}
-		s, _ := strconv.Atoi(r.URL.Query().Get("s"))
-		b, err := p.Image(r.PathValue("name"), s)
+		var b []byte
+		var err error
+		if d, e := strconv.ParseFloat(r.URL.Query().Get("d"), 64); e == nil && d > 0 {
+			b, err = p.Sized(r.PathValue("name"), d) // exactly the screen's pixel size
+		} else {
+			s, _ := strconv.Atoi(r.URL.Query().Get("s"))
+			b, err = p.Image(r.PathValue("name"), s)
+		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusNotFound)
 			return
