@@ -235,7 +235,7 @@ pub struct RecordOptions {
 pub fn visualizations(p: &Project, m: &mut Manifest, r: &Reporter, opt: &RecordOptions) -> Result<()> {
     let Some(hive) = m.files.iter().find(|f| f.role == "registry").map(|f| PathBuf::from(&f.path)) else {
         r.log("The volume's registry (Windows\\System32\\config\\SOFTWARE) wasn't found, so the visualizations can't be listed. Skipping.");
-        m.warnings.push("No offline registry: visualizations skipped".into());
+        m.warn(Step::Visualizations, "No offline registry: visualizations skipped");
         m.mark(Step::Visualizations, "skipped (no registry on the volume)");
         return Ok(());
     };
@@ -257,6 +257,23 @@ pub fn visualizations(p: &Project, m: &mut Manifest, r: &Reporter, opt: &RecordO
                 }
             }
             v.dll = c[0].clone();
+            // The player's own create function for it, from the DLL's class table.
+            for f in &files {
+                let Ok(b) = std::fs::read(f) else { continue };
+                let Some(g) = guid_bytes(&v.clsid) else { continue };
+                if let Some((rva, table)) = find_creator(&b, &g) {
+                    let short = f.file_name().unwrap().to_string_lossy().into_owned();
+                    v.creator = format!("{short}:{rva:x}");
+                    let named = function_name(p, rva, &b).map(|n| format!(" ({n})")).unwrap_or_default();
+                    r.log(format!("  {}: {short} keeps it in its class table at +{table:#x}; its create function is at +{rva:#x}{named}", v.name));
+                    lookup.push(format!("{} {}: create function {short} +{rva:#x}{named}, table entry +{table:#x}", v.name, v.clsid));
+                    // try that DLL first
+                    c.retain(|x| x != &f.to_string_lossy().into_owned());
+                    c.insert(0, f.to_string_lossy().into_owned());
+                    v.dll = c[0].clone();
+                    break;
+                }
+            }
             v.candidates = c;
         }
     }
@@ -342,6 +359,10 @@ pub fn visualizations(p: &Project, m: &mut Manifest, r: &Reporter, opt: &RecordO
             for d in &dlls {
                 cmd.arg("--dll").arg(d);
             }
+            if !v.creator.is_empty() {
+                cmd.arg("--creator").arg(&v.creator);
+            }
+            r.log(format!("    recorder: {}-bit ({}), trying {}", if host == host32 || cfg!(target_pointer_width = "32") { 32 } else { 64 }, host.file_name().unwrap().to_string_lossy(), dlls.iter().map(|d| d.file_name().unwrap().to_string_lossy().into_owned()).collect::<Vec<_>>().join(", ")));
             cmd.arg("--clsid").arg(&v.clsid).arg("--out").arg(&dir)
                 .arg("--seconds").arg(opt.seconds.to_string()).arg("--size").arg(format!("{}x{}", opt.width, opt.height));
             let deps = if dlls.iter().any(|d| is_32bit(d)) && wow64.is_some() { &wow64 } else { &sys32 };
@@ -379,7 +400,7 @@ pub fn visualizations(p: &Project, m: &mut Manifest, r: &Reporter, opt: &RecordO
                 ok = true;
                 break;
             }
-            errors.push(err.lines().last().map(String::from).unwrap_or_else(|| format!("the recorder stopped ({status})")));
+            errors.push(err.lines().last().map(String::from).unwrap_or_else(|| crash_reason(status.code())));
         }
         if !ok {
             v.error = format!("couldn't be hosted on this Windows: {}", errors.join("; "));
@@ -402,6 +423,8 @@ pub fn visualizations(p: &Project, m: &mut Manifest, r: &Reporter, opt: &RecordO
                     .args(["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "30", "-pix_fmt", "yuv420p", "-row-mt", "1"])
                     .arg(&webm).status().map(|s| s.success()).unwrap_or(false);
                 if ok {
+                    let frames_n = std::fs::read_dir(&frames).map(|d| d.count()).unwrap_or(0);
+                    r.log(format!("    encoded “{title}”: {frames_n} frames → {} ({} KB)", webm.file_name().unwrap().to_string_lossy(), webm.metadata().map(|m| m.len() / 1024).unwrap_or(0)));
                     v.recordings.push(p.rel(&webm));
                     let _ = std::fs::remove_dir_all(&frames); // the video has them
                     continue;
@@ -521,6 +544,77 @@ fn scan_for_guids(volume: &Path, guids: &[[u8; 16]], r: &Reporter) -> Vec<Vec<Pa
     hits
 }
 
+/// A built-in visualization's create function: the player keeps a class table of
+/// {pointer to class id, pointer to create function, …}. Finds the class id in the file,
+/// then a pointer to it followed by a pointer into code. Returns the function's offset in
+/// the loaded DLL (RVA) and where the table entry sits (RVA).
+pub fn find_creator(b: &[u8], guid: &[u8; 16]) -> Option<(usize, usize)> {
+    let u16_at = |o: usize| b.get(o..o + 2).map(|x| u16::from_le_bytes([x[0], x[1]]) as usize);
+    let u32_at = |o: usize| b.get(o..o + 4).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]) as usize);
+    let pe = u32_at(0x3c)?;
+    if b.get(pe..pe + 4)? != b"PE\0\0" {
+        return None;
+    }
+    let (nsec, optsize) = (u16_at(pe + 6)?, u16_at(pe + 20)?);
+    let opt = pe + 24;
+    let plus = u16_at(opt)? == 0x20b;
+    let base = if plus { b.get(opt + 24..opt + 32).map(|x| u64::from_le_bytes(x.try_into().unwrap()))? } else { u32_at(opt + 28)? as u64 };
+    // (virtual address, virtual size, raw size, raw offset, executable)
+    let secs: Vec<(usize, usize, usize, usize, bool)> = (0..nsec)
+        .filter_map(|i| {
+            let h = opt + optsize + i * 40;
+            Some((u32_at(h + 12)?, u32_at(h + 8)?, u32_at(h + 16)?, u32_at(h + 20)?, u32_at(h + 36)? & 0x2000_0000 != 0))
+        })
+        .collect();
+    let rva_of = |off: usize| secs.iter().find(|s| off >= s.3 && off < s.3 + s.2).map(|s| off - s.3 + s.0);
+    let in_code = |rva: usize| secs.iter().any(|s| s.4 && rva >= s.0 && rva < s.0 + s.1.max(s.2));
+    let ptr = if plus { 8 } else { 4 };
+    let read_ptr = |o: usize| -> Option<u64> { if plus { b.get(o..o + 8).map(|x| u64::from_le_bytes(x.try_into().unwrap())) } else { u32_at(o).map(|v| v as u64) } };
+    let finder = memchr::memmem::Finder::new(guid);
+    for goff in finder.find_iter(b) {
+        let Some(grva) = rva_of(goff) else { continue };
+        let va = base + grva as u64;
+        let needle: Vec<u8> = if plus { va.to_le_bytes().to_vec() } else { (va as u32).to_le_bytes().to_vec() };
+        for hit in memchr::memmem::find_iter(b, &needle) {
+            let Some(next) = read_ptr(hit + ptr) else { continue };
+            let Some(rva) = next.checked_sub(base).map(|r| r as usize) else { continue };
+            if in_code(rva) {
+                return Some((rva, rva_of(hit)?));
+            }
+        }
+    }
+    None
+}
+
+/// A recorder that died without a word: say why in plain words.
+fn crash_reason(code: Option<i32>) -> String {
+    match code.map(|c| c as u32) {
+        Some(0xC000_0005) => "it crashed inside the Windows 7 code (access violation): it expects something only Media Player sets up".into(),
+        Some(0xC000_0135) => "a DLL it needs is missing".into(),
+        Some(0xC000_0409) => "it stopped itself (stack check failed)".into(),
+        Some(0xC000_001D) => "it used an instruction this PC doesn't have".into(),
+        Some(c) => format!("the recorder stopped (code {c:#x})"),
+        None => "the recorder was stopped".into(),
+    }
+}
+
+/// The name Ghidra gave a function (from step 6's notes), if step 6 has run.
+fn function_name(p: &Project, rva: usize, dll: &[u8]) -> Option<String> {
+    let base = {
+        let pe = u32::from_le_bytes(dll.get(0x3c..0x40)?.try_into().ok()?) as usize;
+        let opt = pe + 24;
+        if dll.get(opt..opt + 2)? == [0x0b, 0x02] { u64::from_le_bytes(dll.get(opt + 24..opt + 32)?.try_into().ok()?) } else { u32::from_le_bytes(dll.get(opt + 28..opt + 32)?.try_into().ok()?) as u64 }
+    };
+    let at = format!("@ {:08x}", base + rva as u64);
+    for e in std::fs::read_dir(p.out.join("study")).ok()?.flatten() {
+        let Ok(calls) = std::fs::read_to_string(e.path().join("calls.txt")) else { continue };
+        if let Some(line) = calls.lines().find(|l| l.contains(&at)) {
+            return line.split(" @ ").next().map(String::from);
+        }
+    }
+    None
+}
+
 /// The PE header's machine field says 0x14c for a 32-bit x86 DLL.
 pub fn is_32bit(dll: &Path) -> bool {
     let Ok(b) = std::fs::read(dll) else { return false };
@@ -559,5 +653,18 @@ mod tests {
             assert!(i.iter().any(|n| n.eq_ignore_ascii_case("KERNEL32.dll")), "{i:?}");
         }
         assert_eq!(display_name("res://nothere.dll/RT_STRING/#5500", &v), "nothere.dll #5500");
+    }
+}
+
+#[cfg(test)]
+mod creator_tests {
+    #[test]
+    fn finds_the_players_create_functions() {
+        let Ok(b) = std::fs::read("/mnt/user-data/uploads/Kororythm SkinLab/visualizations/bin/wmp.dll") else { return };
+        let bars = super::guid_bytes("{48501FF0-F6A9-11D2-9435-00A0C92A2F2D}").unwrap();
+        let battery = super::guid_bytes("{8D2A317B-D98B-4efa-89D6-E49F0ACF98A1}").unwrap();
+        // CBarsCtrl_CreateInstance @ 30dd6233, CBattery_CreateInstance @ 3120acc5 (base 30900000)
+        assert_eq!(super::find_creator(&b, &bars).map(|x| x.0), Some(0x4d6233));
+        assert_eq!(super::find_creator(&b, &battery).map(|x| x.0), Some(0x90acc5));
     }
 }

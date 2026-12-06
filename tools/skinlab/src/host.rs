@@ -37,6 +37,9 @@ mod win {
         h: i32,
         deps: Option<PathBuf>,
         song: Option<PathBuf>,
+        /// "wmp.dll:4d6233": a built-in visualization is made by calling this function of
+        /// that DLL (found in its class table), not through DllGetClassObject.
+        creator: Option<(String, usize)>,
     }
 
     fn parse(a: &[String]) -> Result<Args> {
@@ -52,6 +55,10 @@ mod win {
             h: h.parse()?,
             deps: get("--deps").map(PathBuf::from),
             song: get("--song").map(PathBuf::from),
+            creator: get("--creator").and_then(|c| {
+                let (f, rva) = c.rsplit_once(':')?;
+                Some((f.to_lowercase(), usize::from_str_radix(rva, 16).ok()?))
+            }),
         })
     }
 
@@ -134,7 +141,7 @@ mod win {
             if a.dlls.is_empty() {
                 bail!("--dll is missing");
             }
-            let mut cf: *mut c_void = std::ptr::null_mut();
+            let mut fx: Option<IWMPEffects> = None;
             let mut tried = vec![];
             for dll in &a.dlls {
                 let short = dll.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
@@ -143,6 +150,7 @@ mod win {
                     tried.push(format!("{short} is {}-bit (this recorder is {}-bit)", if me32 { 64 } else { 32 }, if me32 { 32 } else { 64 }));
                     continue;
                 }
+                println!("note loading {short} ({} KB)…", std::fs::metadata(dll).map(|m| m.len() / 1024).unwrap_or(0));
                 let lib = match load_private(dll, a.deps.as_deref(), &a.out) {
                     Ok(l) => l,
                     Err(e) => {
@@ -150,23 +158,47 @@ mod win {
                         continue;
                     }
                 };
+                println!("note {short} loaded at {:#x}", lib.0 as usize);
+                // Built into the player: call its own create function directly.
+                if let Some((file, rva)) = a.creator.as_ref().filter(|(f, _)| f.eq_ignore_ascii_case(&short)) {
+                    let _ = file;
+                    type Create = unsafe extern "system" fn(*mut c_void, *const GUID, *mut *mut c_void) -> HRESULT;
+                    let create: Create = std::mem::transmute(lib.0 as usize + rva);
+                    println!("note calling {short}'s own create function at +{rva:#x}…");
+                    let mut p: *mut c_void = std::ptr::null_mut();
+                    let hr = create(std::ptr::null_mut(), &IWMPEffects::IID, &mut p);
+                    if hr.is_ok() && !p.is_null() {
+                        println!("note made by {short}");
+                        println!("note the player's built-in visualization started (no Media Player needed)");
+                        fx = Some(IWMPEffects::from_raw(p));
+                        break;
+                    }
+                    tried.push(format!("{short}'s create function said {hr:?} ({})", hr.message()));
+                    continue;
+                }
                 let Some(proc) = GetProcAddress(lib, s!("DllGetClassObject")) else {
                     tried.push(format!("{short} isn't a COM DLL"));
                     continue;
                 };
                 let get: GetClassObject = std::mem::transmute(proc);
+                let mut cf: *mut c_void = std::ptr::null_mut();
                 if get(&clsid, &IClassFactory::IID, &mut cf).is_ok() && !cf.is_null() {
-                    println!("note made by {short}");
-                    break;
+                    let cf = IClassFactory::from_raw(cf);
+                    match cf.CreateInstance::<_, IWMPEffects>(None) {
+                        Ok(f) => {
+                            println!("note made by {short}");
+                            fx = Some(f);
+                            break;
+                        }
+                        Err(e) => tried.push(format!("{short} made the class but it didn't start ({})", e.message())),
+                    }
+                    continue;
                 }
-                cf = std::ptr::null_mut();
                 tried.push(format!("{short} doesn't make this class"));
             }
-            if cf.is_null() {
+            let Some(fx) = fx else {
                 bail!("{}", tried.join("; "));
-            }
-            let cf = IClassFactory::from_raw(cf);
-            let fx: IWMPEffects = cf.CreateInstance(None).context("the visualization didn't start")?;
+            };
             let _ = fx.MediaInfo(2, audio.rate as i32, &BSTR::from("Kororythm SkinLab"));
             let mut caps = 0u32;
             let _ = fx.GetCapabilities(&mut caps);
@@ -179,6 +211,7 @@ mod win {
                 let _ = fx.GetPresetTitle(p, &mut title);
                 let title = if title.is_empty() { format!("Preset {}", p + 1) } else { title.to_string() };
                 println!("preset {title}");
+                println!("note preset {} of {}: {} frames at {}x{}", p + 1, count.max(1), (a.seconds * FPS) as u32, a.w, a.h);
                 fx.SetCurrentPreset(p)?;
                 let dir = a.out.join(format!("{p:02}"));
                 std::fs::create_dir_all(&dir)?;

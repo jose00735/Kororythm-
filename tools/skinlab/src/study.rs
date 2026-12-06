@@ -473,6 +473,8 @@ pub fn study(p: &Project, m: &mut Manifest, r: &Reporter, ghidra_dir: Option<&Pa
                 cmd.stdout(f).stderr(f2);
             }
         }
+        r.log(format!("    Ghidra: importing, analysing{}, then exporting the code (a big DLL takes 10+ minutes; you can follow it in {})", if pdb.is_some() { " with Microsoft's names" } else { "" }, log_file.display()));
+        let t = std::time::Instant::now();
         let status = cmd
             .arg(&proj).arg("skinlab")
             .arg("-import").arg(dll)
@@ -488,8 +490,16 @@ pub fn study(p: &Project, m: &mut Manifest, r: &Reporter, ghidra_dir: Option<&Pa
         for l in log_text.lines().filter(|l| l.contains("SkinLab:")) {
             r.log(format!("    {}", l[l.find("SkinLab:").unwrap() + 9..].trim_end_matches(|c: char| c == ')' || c.is_whitespace()).trim_end_matches("(GhidraScript").trim()));
         }
+        r.log(format!("    Ghidra ran for {} min {} s", t.elapsed().as_secs() / 60, t.elapsed().as_secs() % 60));
+        if let Ok(f) = std::fs::read_to_string(out.join("focus.txt")) {
+            for l in f.lines().filter(|l| l.starts_with("big file") || l.starts_with("exporting all") || l.contains("used by")) {
+                r.log(format!("    {}", l.trim()));
+            }
+        }
         if status.success() && out.join("functions.c").metadata().map(|m| m.len() > 0).unwrap_or(false) {
             done += 1;
+            let kb = |f: &str| out.join(f).metadata().map(|m| m.len() / 1024).unwrap_or(0);
+            r.log(format!("    wrote functions.c ({} KB of C), calls.txt ({} KB), tables.txt ({} KB), strings.txt ({} KB)", kb("functions.c"), kb("calls.txt"), kb("tables.txt"), kb("strings.txt")));
             let _ = std::fs::write(&stamp, &key);
             r.log(format!("    notes in {}", out.display()));
         } else {
@@ -501,7 +511,7 @@ pub fn study(p: &Project, m: &mut Manifest, r: &Reporter, ghidra_dir: Option<&Pa
             for l in show.iter().rev().take(4).rev() {
                 r.log(format!("      {}", l.chars().take(240).collect::<String>()));
             }
-            m.warnings.push(format!("Ghidra didn't finish on {name}"));
+            m.warn(Step::Study, format!("Ghidra didn't finish on {name}"));
         }
     }
     m.mark(Step::Study, format!("notes for {done} visualization(s) in study\\"));

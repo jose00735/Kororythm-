@@ -237,6 +237,10 @@ pub fn extract(p: &Project, m: &mut Manifest, r: &Reporter) -> Result<()> {
         let short = Path::new(&path).file_name().unwrap().to_string_lossy().to_string();
         let Ok(list) = resources_of(&map) else { continue };
         let lookup: BTreeMap<(String, String, u16), Vec<u8>> = list.into_iter().map(|(k, n, l, b)| ((k, n, l), b)).collect();
+        r.log(format!("  reading {short} ({} resources)…", lookup.len()));
+        let mut saved: BTreeMap<&'static str, usize> = BTreeMap::new();
+        let mut bytes_out = 0usize;
+        let mut biggest = (0u32, 0u32, String::new());
         for res in m.resources.iter_mut().filter(|x| x.file == short) {
             if r.cancelled() {
                 bail!("stopped");
@@ -258,10 +262,16 @@ pub fn extract(p: &Project, m: &mut Manifest, r: &Reporter) -> Result<()> {
                         res.h = img.height();
                         res.out = p.rel(&out);
                         written += 1;
+                        *saved.entry("images").or_default() += 1;
+                        bytes_out += bytes.len();
+                        if img.width() * img.height() > biggest.0 * biggest.1 {
+                            biggest = (img.width(), img.height(), format!("{}/{}", res.kind, res.name));
+                        }
                     } else {
                         let out = dir.join(format!("{stem}.{f}"));
                         std::fs::write(&out, bytes)?;
                         res.out = p.rel(&out);
+                        *saved.entry("images kept as-is (not decodable)").or_default() += 1;
                     }
                 }
                 "xml" | "text" => {
@@ -269,19 +279,31 @@ pub fn extract(p: &Project, m: &mut Manifest, r: &Reporter) -> Result<()> {
                     let out = dir.join(format!("{stem}.{ext}"));
                     std::fs::write(&out, images::text_of(bytes))?;
                     res.out = p.rel(&out);
+                    *saved.entry("layouts / text").or_default() += 1;
                 }
                 "strings" => {
                     let block: u32 = res.name.trim_start_matches('#').parse().unwrap_or(0);
                     let out = dir.join(format!("{stem}.txt"));
                     std::fs::write(&out, string_table(bytes, block))?;
                     res.out = p.rel(&out);
+                    *saved.entry("string tables").or_default() += 1;
                 }
                 _ => {
                     let out = dir.join(format!("{stem}.bin"));
                     std::fs::write(&out, bytes)?;
                     res.out = p.rel(&out);
+                    *saved.entry("other data").or_default() += 1;
                 }
             }
+        }
+        if !saved.is_empty() {
+            r.log(format!(
+                "    → extracted\\{}: {}{}",
+                safe(&short),
+                saved.iter().map(|(k, v)| format!("{v} {k}")).collect::<Vec<_>>().join(", "),
+                if biggest.0 > 0 { format!("; largest image {}×{} ({})", biggest.0, biggest.1, biggest.2) } else { String::new() }
+            ));
+            let _ = bytes_out;
         }
     }
     // Wrapped skins (.wmz) are zip files: unpack them too.

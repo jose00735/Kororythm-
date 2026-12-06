@@ -1,6 +1,6 @@
 [package]
 name = "skinlab"
-version = "0.1.6"
+version = "0.1.7"
 edition = "2024"
 rust-version = "1.89"
 description = "Kororythm SkinLab: gathers Windows Media Player 12's textures and visualizations from a Windows 7 volume, step by step."

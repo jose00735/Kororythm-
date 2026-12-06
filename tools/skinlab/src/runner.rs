@@ -36,6 +36,11 @@ pub fn run(s: Step, p: &Project, m: &mut Manifest, r: &Reporter, o: &Options) ->
             run(n, p, m, r, o)?;
         }
     }
+    // Old notes of this step go; notes from versions that didn't say their step go too.
+    let tag = format!("Step {}:", s.number());
+    m.warnings.retain(|w| w.starts_with("Step ") && !w.starts_with(&tag));
+    r.log(format!("What it does: {}", s.blurb()));
+    let started = std::time::Instant::now();
     match s {
         Step::Locate => crate::steps::locate(p, m, r),
         Step::Inventory => crate::steps::inventory(p, m, r),
@@ -47,6 +52,10 @@ pub fn run(s: Step, p: &Project, m: &mut Manifest, r: &Reporter, o: &Options) ->
         Step::Pack => crate::steps::pack(p, m, r),
         Step::Report => crate::steps::report(p, m, r),
     }?;
+    let secs = started.elapsed().as_secs();
+    let took = if secs >= 60 { format!("{} min {} s", secs / 60, secs % 60) } else { format!("{secs} s") };
+    let summary = m.done(s).map(|d| d.summary.clone()).unwrap_or_default();
+    r.log(format!("✓ Step {} done in {took}: {summary}", s.number()));
     m.save(&p.out)?;
     Ok(())
 }

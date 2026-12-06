@@ -134,6 +134,10 @@ pub struct Visualization {
     /// files are tried in turn until one makes the class.
     #[serde(default)]
     pub candidates: Vec<String>,
+    /// For a built-in one: "wmp.dll:4d6233", the player's own create function (its offset
+    /// in the DLL), found next to the class id in the DLL's class table.
+    #[serde(default)]
+    pub creator: String,
     #[serde(default)]
     pub copied: String,
     #[serde(default)]
@@ -166,6 +170,11 @@ pub struct Manifest {
 }
 
 impl Manifest {
+    /// Notes go to the step they belong to, so running the step again clears its old ones.
+    pub fn warn(&mut self, step: Step, msg: impl Into<String>) {
+        self.warnings.push(format!("Step {}: {}", step.number(), msg.into()));
+    }
+
     pub fn load(out: &Path) -> Manifest {
         std::fs::read(out.join("manifest.json"))
             .ok()

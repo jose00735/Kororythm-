@@ -22,7 +22,7 @@ pub fn upscale(p: &Project, m: &mut Manifest, r: &Reporter) -> Result<()> {
         Ok(t) => Some(t),
         Err(e) => {
             r.log(format!("Real-ESRGAN isn't available ({e:#}); using Lanczos scaling instead"));
-            m.warnings.push(format!("Upscale used Lanczos, not Real-ESRGAN: {e:#}"));
+            m.warn(Step::Upscale, format!("Upscale used Lanczos, not Real-ESRGAN: {e:#}"));
             None
         }
     };
@@ -42,10 +42,18 @@ pub fn upscale(p: &Project, m: &mut Manifest, r: &Reporter) -> Result<()> {
             r.progress(k, chosen.len() * 3, "Preparing images");
         }
     }
+    r.log(format!(
+        "  {} images chosen in step 4; {} go through Real-ESRGAN, {} are resized with Lanczos (smaller than 8 px{})",
+        chosen.len(),
+        chosen.len() - small.len(),
+        small.len(),
+        if tool.is_none() { ", or Real-ESRGAN missing" } else { "" }
+    ));
     if let Some(exe) = &tool {
         for (pass, (from, to)) in [("rgb", "rgb4"), ("alpha", "alpha4")].iter().enumerate() {
             r.progress(chosen.len() * (pass + 1), chosen.len() * 3, format!("Real-ESRGAN: {} (this takes a while on big sets)", if pass == 0 { "colour" } else { "transparency" }));
-            r.log(format!("Running Real-ESRGAN on the {} pass…", if pass == 0 { "colour" } else { "transparency" }));
+            r.log(format!("Running Real-ESRGAN on the {} pass ({} images, 4x, model realesrgan-x4plus)…", if pass == 0 { "colour" } else { "transparency" }, chosen.len() - small.len()));
+            let t = std::time::Instant::now();
             let out = download::command(exe)
                 .arg("-i").arg(work.join(from))
                 .arg("-o").arg(work.join(to))
@@ -55,9 +63,10 @@ pub fn upscale(p: &Project, m: &mut Manifest, r: &Reporter) -> Result<()> {
             if !out.status.success() {
                 let msg = String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or("").to_string();
                 r.log(format!("Real-ESRGAN failed ({msg}); falling back to Lanczos. A GPU with Vulkan is needed."));
-                m.warnings.push(format!("Real-ESRGAN failed: {msg}"));
+                m.warn(Step::Upscale, format!("Real-ESRGAN failed: {msg}"));
                 break;
             }
+            r.log(format!("  … {} pass done in {} s", if pass == 0 { "colour" } else { "transparency" }, t.elapsed().as_secs()));
         }
     }
     let mut done = 0;
