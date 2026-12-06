@@ -16,8 +16,9 @@
 .wm-frame button { font: inherit; }
 
 /* caption */
-.wm-caption { flex: 0 0 auto; height: 24px; display: flex; align-items: flex-start; padding-left: 8px; touch-action: none; }
-.wm-app { width: 18px; height: 18px; margin-top: 4px; opacity: 0.9; filter: drop-shadow(0 0 3px rgba(255,255,255,0.9)); }
+.wm-caption { flex: 0 0 auto; height: 28px; display: flex; align-items: flex-start; padding-left: 8px; touch-action: none; }
+.wm-app { width: 18px; height: 18px; margin-top: 5px; filter: drop-shadow(0 0 3px rgba(255,255,255,0.9)); }
+.wm-title { margin: 6px 0 0 6px; font-size: 12px; color: #000; text-shadow: 0 0 12px #fff, 0 0 8px #fff, 0 0 4px #fff, 0 0 2px #fff; white-space: nowrap; }
 .wm-capbtns { display: flex; margin-right: 6px; border: 1px solid rgba(30,50,80,0.7); border-top: 0; border-radius: 0 0 5px 5px; overflow: hidden; box-shadow: 0 1px 0 rgba(255,255,255,0.6), inset 0 0 0 1px rgba(255,255,255,0.45); }
 .wm-cap { all: unset; position: relative; width: 26px; height: 18px; cursor: default;
   background: linear-gradient(180deg, rgba(255,255,255,0.65), rgba(255,255,255,0.25) 50%, rgba(160,190,225,0.35) 51%, rgba(220,235,250,0.55)); }
@@ -34,7 +35,7 @@
 .wm-cap.close i::after { transform: rotate(-45deg); }
 
 /* address row on the glass */
-.wm-address { flex: 0 0 auto; height: 34px; display: flex; align-items: center; gap: 6px; padding: 0 8px 2px; touch-action: none; }
+.wm-address { flex: 0 0 auto; height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 8px 2px; touch-action: none; }
 .wm-backfwd { position: relative; width: 54px; height: 27px; flex: 0 0 auto; }
 .wm-nav { all: unset; position: absolute; top: 0; width: 27px; height: 27px; background-image: url("/api/wmp12/img/5350"); background-size: 54px 27px; }
 .wm-nav.back { left: 0; background-position: 0 0; }
@@ -42,21 +43,26 @@
 .wm-nav:hover { background-image: url("/api/wmp12/img/5351"); }
 .wm-nav:active { background-image: url("/api/wmp12/img/5352"); }
 .wm-nav:disabled { background-image: url("/api/wmp12/img/5353"); }
-.wm-crumbs { flex: 1; min-width: 0; height: 23px; display: flex; align-items: center; gap: 1px; padding: 0 4px; overflow: hidden;
-  background: rgba(255,255,255,0.88); border: 1px solid rgba(40,60,90,0.6); border-radius: 2px; box-shadow: inset 0 1px 2px rgba(0,0,0,0.15), 0 1px 0 rgba(255,255,255,0.5); }
-.wm-crumb-ic { width: 16px; height: 16px; background-size: contain; flex: 0 0 auto; margin-right: 2px; }
-.wm-crumb-sep { font-size: 8px; color: #3d4e63; padding: 0 2px; }
-.wm-crumb { all: unset; padding: 1px 5px; color: #1b2a3c; white-space: nowrap; border: 1px solid transparent; border-radius: 2px; }
+.wm-crumbs { flex: 1; min-width: 0; height: 23px; display: flex; align-items: center; gap: 1px; padding: 0 4px; overflow: hidden; }
+.wm-crumb-ic { display: none; }
+.wm-crumb-sep { font-size: 9px; color: #000; padding: 0 2px; text-shadow: 0 0 6px #fff, 0 0 3px #fff; }
+.wm-crumb { all: unset; padding: 1px 4px; font-size: 13px; color: #000; white-space: nowrap; border: 1px solid transparent; border-radius: 2px; text-shadow: 0 0 10px #fff, 0 0 6px #fff, 0 0 3px #fff; }
 .wm-crumb:hover { border-color: #7eb4ea; background: linear-gradient(180deg, #eaf6fd, #d7effc 50%, #bee6fd 51%, #a6d9f4); }
 .wm-tabs { display: flex; gap: 2px; align-self: flex-end; margin-bottom: 1px; }
-.wm-tab { all: unset; min-width: 62px; height: 21px; padding: 0 10px; text-align: center; font-size: 12px; color: #111; text-shadow: 0 0 8px #fff, 0 0 4px #fff, 0 0 2px #fff;
-  border: 4px solid transparent; border-bottom: 0; box-sizing: border-box; line-height: 17px; }
-.wm-tab:hover { border-image: url("/api/wmp12/img/5651") 4 4 0 4 fill / 4px 4px 0 4px stretch; }
-.wm-tab.on { border-image: url("/api/wmp12/img/5652") 4 4 0 4 fill / 4px 4px 0 4px stretch; }
+.wm-tabs { gap: 3px; margin-bottom: -3px; }
+.wm-tab { all: unset; min-width: 78px; height: 24px; padding: 0 12px; text-align: center; font-size: 13px; color: #000;
+  border: 4px solid transparent; border-bottom: 0; box-sizing: border-box; line-height: 20px;
+  border-image: url("/api/wmp12/img/5650") 4 4 0 4 fill / 4px 4px 0 4px stretch; }
+.wm-tab:hover { border-image-source: url("/api/wmp12/img/5651"); }
+.wm-tab:active { border-image-source: url("/api/wmp12/img/5652"); }
+
+/* the light client area, inside the glass border */
+.wm-client { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 0 7px 7px; border: 1px solid rgba(40,60,90,0.55);
+  box-shadow: 0 0 0 1px rgba(255,255,255,0.45); background: #fff var(--libbg) 0 0 / 100% 100% no-repeat; }
 
 /* command bar */
 .wm-command { flex: 0 0 auto; height: 32px; display: flex; align-items: center; gap: 2px; padding: 0 6px;
-  background: url("/api/wmp12/img/COMMAND_BAR_BG_PNG") 0 0 / 100% 100%; border-top: 1px solid rgba(60,90,130,0.55); }
+  background: url("/api/wmp12/img/COMMAND_BAR_BG_PNG") 0 0 / 100% 100%; border-bottom: 1px solid #c5d5e6; }
 .wm-sbtn { all: unset; position: relative; height: 22px; padding: 0 8px; display: inline-flex; align-items: center; gap: 4px; color: #1e395b; white-space: nowrap; box-sizing: border-box; border: var(--edgepx, 3px) solid transparent; }
 .wm-sbtn:hover { border-image: var(--hov) var(--edge) fill / var(--edgepx) stretch; }
 .wm-sbtn:active { border-image: var(--dn) var(--edge) fill / var(--edgepx) stretch; }
@@ -70,17 +76,17 @@
 .wm-search-btn { all: unset; width: 26px; height: 20px; margin-right: -1px; background: 0 0 / 26px 20px no-repeat; }
 
 /* body: navigation pane, library / now playing, list pane */
-.wm-body { flex: 1; min-height: 0; display: flex; background: #fff; border-top: 1px solid #a5bbd5; }
-.wm-tree { flex: 0 0 186px; overflow-y: auto; padding: 6px 0; background: #fff; border-right: 1px solid #d5dfe5; }
-.wm-node { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 6px; width: calc(100% - 6px); margin: 0 3px; height: 22px; padding: 0 6px 0 26px; color: #1e1e1e; border: 1px solid transparent; border-radius: 3px; cursor: default; white-space: nowrap; }
-.wm-node.head { padding-left: 8px; margin-top: 8px; color: #1e395b; }
+.wm-body { flex: 1; min-height: 0; display: flex; background: transparent; }
+.wm-tree { flex: 0 0 200px; overflow-y: auto; padding: 14px 0 6px 18px; background: transparent; border-right: 1px solid rgba(190,205,222,0.7); }
+.wm-node { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 6px; width: fit-content; min-width: 0; margin: 0 3px 0 0; height: 30px; padding: 0 6px 0 30px; font-size: 13px; color: #1e1e1e; border: 1px solid transparent; border-radius: 3px; cursor: default; white-space: nowrap; }
+.wm-node.head { padding-left: 4px; margin-top: 2px; color: #1e1e1e; }
 .wm-node.np { padding-left: 8px; }
 .wm-node:not(.head):hover { border-color: #b8d6fb; background: linear-gradient(180deg, #fafbfd, #ebf3fd); }
 .wm-node.on { border-color: #84acdd; background: linear-gradient(180deg, #dcebfc, #c1dbfc); }
-.wm-ic { width: 16px; height: 16px; background-size: contain; background-repeat: no-repeat; flex: 0 0 auto; }
+.wm-ic { width: 20px; height: 20px; background-size: contain; background-repeat: no-repeat; flex: 0 0 auto; }
 .wm-centre { flex: 1; min-width: 0; position: relative; display: flex; }
 .wm-lib { flex: 1; min-width: 0; display: flex; flex-direction: column; color: #1e1e1e;
-  background: #fff;
+  background: transparent;
   --ink: #1e1e1e; --dim: #6d6d6d; --row-hi: rgba(204,232,255,0.6); --edge-soft: #99d1ff; --accent: #1d5fb4; --accent-2: #0b56b0;
   --face: linear-gradient(180deg,#fdfdfd,#eef2f7); --face-ink: #1e395b; --edge: #a5bbd5; --panel-2: #f5f8fb; --glow: none; }
 .wm-lib[hidden], .wm-now[hidden], .wm-listpane[hidden] { display: none; }
@@ -88,7 +94,7 @@
 .wm-lib .song.cur, .wm-lib .song.cur * { color: #0b56b0; font-weight: 600; }
 
 .wm-listpane { flex: 0 0 262px; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid #c3d1e1;
-  background: url("/api/wmp12/img/LBG_TOP_PNG") 0 0 / 100% 150px no-repeat, #fff; }
+  background: url("/api/wmp12/img/LBG_TOP_PNG") 0 0 / 100% 150px no-repeat, rgba(255,255,255,0.75); }
 .wm-listbar { height: 32px; display: flex; align-items: center; gap: 2px; padding: 0 6px; background: url("/api/wmp12/img/BASKET_CB_BG_PNG") 0 0 / 100% 100%; border-bottom: 1px solid #cdd9e6; }
 .wm-listhead { display: flex; gap: 10px; align-items: center; padding: 12px 12px 8px; }
 .wm-listart, .wm-npart, .wm-miniart { position: relative; overflow: hidden; }
@@ -117,13 +123,13 @@
 .wm-np-t { font-size: 20px; }
 .wm-np-a { font-size: 13px; opacity: 0.85; }
 .wm-np-f { font-size: 11px; opacity: 0.65; margin-top: 2px; }
-.wm-frame:has(.wm-now:not([hidden])) .wm-tree, .wm-frame:has(.wm-now:not([hidden])) .wm-command { display: none; }
+
 
 /* transport bar on the glass */
-.wm-transbar { flex: 0 0 auto; height: 69px; position: relative; border-top: 1px solid rgba(60,90,130,0.55); box-shadow: inset 0 1px 0 rgba(255,255,255,0.6); }
+.wm-transbar { flex: 0 0 auto; height: 80px; position: relative; }
 .wm-slider { position: relative; touch-action: none; }
 .wm-track { position: absolute; left: 0; right: 0; top: 0; bottom: 0; border: 4px solid transparent; border-image-source: inherit; }
-.wm-seek { position: absolute; left: 5px; right: 5px; top: 3px; }
+.wm-seek { position: absolute; left: 8px; right: 8px; top: 6px; }
 .wm-seek .wm-track { border: 0; background: 0 0 / 100% 100% no-repeat; }
 .wm-vol .wm-track { border: 0; background: 0 50% / 100% 100% no-repeat; }
 .wm-fill { position: absolute; left: 0; top: 0; bottom: 0; background: 0 0 / auto 100% no-repeat; background-size: calc(100cqw) 100%; overflow: hidden; }
@@ -131,12 +137,14 @@
 .wm-thumb { position: absolute; top: 0; background: 0 0 / 100% 100% no-repeat; }
 .wm-slider.hide-thumb .wm-thumb { opacity: 0; transition: opacity 0.15s; }
 .wm-slider.hide-thumb:hover .wm-thumb, .wm-slider.hide-thumb.dragging .wm-thumb { opacity: 1; }
-.wm-transrow { position: absolute; left: 0; right: 0; top: 13px; bottom: 4px; display: flex; align-items: center; padding: 0 8px; }
+.wm-transrow { position: absolute; left: 0; right: 0; top: 12px; height: 68px; display: flex; align-items: center; padding: 0 10px; }
+.wm-capsule { position: relative; flex: 0 0 558px; width: 558px; height: 68px; background: 0 0 / 100% 100% no-repeat; }
+.wm-capsule > .wm-at { position: absolute; margin: 0; }
 .wm-left { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .wm-miniart { width: 36px; height: 36px; flex: 0 0 auto; box-shadow: 0 1px 4px rgba(0,0,0,0.4); }
 .wm-metawrap { min-width: 0; display: flex; flex-direction: column; }
-.wm-meta, .wm-time { color: #000; text-shadow: 0 0 10px #fff, 0 0 6px #fff, 0 0 3px #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wm-time { all: unset; color: #000; text-shadow: 0 0 10px #fff, 0 0 6px #fff, 0 0 3px #fff; font-variant-numeric: tabular-nums; cursor: default; }
+.wm-meta, .wm-time { color: #1e395b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wm-time { all: unset; color: #1e395b; font-variant-numeric: tabular-nums; cursor: default; }
 .wm-controls { flex: 0 0 auto; display: flex; align-items: center; gap: 3px; }
 .wm-gap { width: 6px; }
 .wm-right { flex: 1; display: flex; justify-content: flex-end; }
@@ -146,18 +154,27 @@
 .wm-glyph { position: absolute; z-index: 1; background: 0 0 / 100% 100% no-repeat; pointer-events: none; }
 .wm-glow { position: absolute; z-index: 2; left: 65px; top: 0; width: 52px; height: 52px; background: 0 0 / 100% 100% no-repeat; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
 .wm-glow.on { opacity: 1; transition: opacity 0.1s; }
-.wm-vol { width: 80px; flex: 0 0 auto; margin-left: 2px; }
+.wm-vol { width: 80px; }
 
-/* Now Playing mode: the black player look */
-.w-wmp12.now .wm-transbar { background: url("/api/wmp12/img/3952") 0 0 / 100% 100%; border-top-color: #000; }
-.w-wmp12.now .wm-meta, .w-wmp12.now .wm-time { color: #fff; text-shadow: none; }
-.w-wmp12.now .wm-listpane { display: none; }
+/* Now Playing mode: only the caption and the black player, like the player's own Now Playing window */
+.w-wmp12.now .wm-address, .w-wmp12.now .wm-command, .w-wmp12.now .wm-tree, .w-wmp12.now .wm-listpane { display: none; }
+.w-wmp12.now .wm-title { visibility: hidden; }
+.w-wmp12.now .wm-client { background: #061016; border-color: rgba(0,0,0,0.8); }
+.w-wmp12.now .wm-transbar { background: #061016; }
+.w-wmp12.now .wm-meta { display: none; }
+.w-wmp12.now .wm-left { justify-content: flex-end; padding-right: 8px; }
+.w-wmp12.now .wm-time { color: #fff; font-size: 15px; }
+.w-wmp12.now .wm-right .wm-group { display: none; }
+.wm-nptitle { position: absolute; left: 12px; top: 8px; color: #fff; font-size: 13px; text-shadow: 0 1px 3px #000; }
+.wm-npswitch { all: unset; position: absolute; right: 10px; top: 8px; width: 25px; height: 25px; background: center / contain no-repeat; opacity: 0.85; }
+.wm-npswitch:hover { opacity: 1; filter: drop-shadow(0 0 4px #5cb3ff); }
+.wm-now[data-viz="none"] .wm-viz, .wm-now[data-viz="none"] .wm-npart, .wm-now[data-viz="none"] .wm-npinfo { display: none; }
 
 .wm-grip { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; touch-action: none;
   background: radial-gradient(circle, rgba(40,60,90,0.6) 1px, transparent 1.5px) 0 0 / 4px 4px; clip-path: polygon(100% 0, 100% 100%, 0 100%); }
 
 /* first run: where the images come from */
-.wm-packnote { position: absolute; inset: 58px 0 69px; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.86); z-index: 20; }
+.wm-packnote { position: absolute; inset: 58px 8px 88px; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.86); z-index: 20; }
 .wm-packnote[hidden] { display: none; }
 .wm-pn-box { max-width: 520px; padding: 18px 22px; background: #fff; border: 1px solid #a5bbd5; border-radius: 4px; box-shadow: 0 6px 24px rgba(0,30,70,0.25); color: #1e1e1e; }
 .wm-pn-t { font-size: 15px; color: #1e395b; margin-bottom: 6px; }
@@ -173,3 +190,33 @@ body:has(.w-wmp12) .ctx { background: #f0f0f0; border: 1px solid #979797; border
 body:has(.w-wmp12) .ctx-item { border-radius: 3px; border: 1px solid transparent; padding: 3px 24px 3px 26px; }
 body:has(.w-wmp12) .ctx-item:hover, body:has(.w-wmp12) .ctx-item:focus { color: #000; background: linear-gradient(180deg, #fafbfd, #e8f1fc); border-color: #aecff7; }
 body:has(.w-wmp12) .ctx-sep { background: #e0e0e0; margin: 3px 2px 3px 26px; }
+
+/* ---- the real Windows 7 frame (aero.msstyles, via SkinLab) ---- */
+.aero .wm-capbtns { position: relative; border: 0; border-radius: 0; box-shadow: none; overflow: visible; margin-right: 6px; }
+.aero .wm-cap { box-sizing: border-box; height: 20px; background: none; border-style: solid; border-color: transparent;
+  border-image-source: var(--bn); border-image-repeat: stretch; }
+.aero .wm-cap + .wm-cap { border-left-style: solid; border-left-color: transparent; }
+.aero .wm-cap.min { width: 26px; }
+.aero .wm-cap.max { width: 27px; }
+.aero .wm-cap.close { width: 45px; }
+.aero .wm-cap:hover { border-image-source: var(--bh); box-shadow: none; }
+.aero .wm-cap:active { border-image-source: var(--bp); }
+.aero .wm-cap i { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); margin: 0; border: 0; box-shadow: none;
+  background: var(--gn) 0 0 / 100% 100% no-repeat; }
+.aero .wm-cap i::before, .aero .wm-cap i::after { display: none; }
+.aero .wm-cap:hover i { background-image: var(--gh); }
+.aero .wm-cap:active i { background-image: var(--gp); }
+.wm-capglow { display: none; }
+.aero .wm-capglow { display: block; position: absolute; top: -10px; width: 49px; height: 40px; transform: translateX(-50%); pointer-events: none;
+  background: var(--glow-caption) 0 0 / 100% 100% no-repeat; opacity: 0; transition: opacity 0.18s; }
+.aero .wm-capglow.close { width: 66px; background-image: var(--glow-close); }
+.aero .wm-capglow.on { opacity: 1; }
+
+/* ---- glass: Windows blurs what is behind the window, the page tints it ---- */
+.glass .wm-frame { border-radius: 0; background: rgba(255,255,255,0.10); background-image:
+    linear-gradient(115deg, rgba(255,255,255,0) 30%, rgba(255,255,255,0.14) 34%, rgba(255,255,255,0) 40%, rgba(255,255,255,0) 60%, rgba(255,255,255,0.10) 64%, rgba(255,255,255,0) 70%),
+    linear-gradient(var(--tint, rgba(116,184,252,0.40)), var(--tint, rgba(116,184,252,0.40))); }
+.glass.aero .wm-frame { background-image: var(--reflection), linear-gradient(var(--tint), var(--tint)); background-size: 100% 100%, auto; }
+.aero:not(.glass) .wm-frame { background-image: var(--reflection),
+    linear-gradient(180deg, #bcd3ec 0%, #a7c3e2 46%, #9cbbde 100%); background-size: 100% 100%, auto; }
+.glass .wm-tab, .glass .wm-meta, .glass .wm-time { text-shadow: 0 0 12px #fff, 0 0 8px #fff, 0 0 4px #fff, 0 0 2px #fff; }

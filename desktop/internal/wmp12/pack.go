@@ -30,6 +30,7 @@ type Pack struct {
 // Status says whether the images were found, for the layout's first-run note.
 type Status struct {
 	Found  bool     `json:"found"`
+	Aero   bool     `json:"aero"` // the Windows 7 frame (SkinLab 0.1.8+)
 	Dir    string   `json:"dir"`
 	Looked []string `json:"looked,omitempty"`
 }
@@ -63,7 +64,7 @@ func Find(custom string) (*Pack, Status) {
 	for _, d := range looked {
 		for p := d; p != "" && p != filepath.Dir(p); p = filepath.Dir(p) {
 			if Valid(p) {
-				return &Pack{Dir: p, cache: map[string][]byte{}}, Status{Found: true, Dir: p}
+				return &Pack{Dir: p, cache: map[string][]byte{}}, Status{Found: true, Dir: p, Aero: HasAero(p)}
 			}
 			if p != d { // only climb out of a folder the user picked
 				break
@@ -73,7 +74,7 @@ func Find(custom string) (*Pack, Status) {
 	return nil, Status{Looked: looked}
 }
 
-var nameOK = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}$`)
+var nameOK = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`)
 
 // ErrMissing is returned for an image the folder doesn't have.
 var ErrMissing = errors.New("not in the SkinLab folder")
@@ -102,6 +103,10 @@ func (p *Pack) Image(name string, scale int) ([]byte, error) {
 
 func (p *Pack) load(name string, scale int) ([]byte, error) {
 	var tries []string
+	// The Windows 7 window frame (caption buttons, glass texture) from aero.msstyles.
+	if strings.Contains(name, "-") {
+		tries = append(tries, filepath.Join(p.Dir, "extracted", "aero", name+".png"))
+	}
 	for _, kind := range []string{"257", "BITMAP", "JPGTYPE"} {
 		if scale == 4 || scale == 2 {
 			for _, s := range []string{map[int]string{2: "2x", 4: "4x"}[scale], "4x", "2x"} {
@@ -311,4 +316,15 @@ func decodeRLE(d []byte, w, h int, four bool, pal []color.NRGBA, topDown bool) i
 		}
 	}
 	return img
+}
+
+// HasAero reports whether SkinLab also took the Windows 7 window frame.
+func HasAero(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, "extracted", "aero", "aero.json"))
+	return err == nil
+}
+
+// AeroJSON is SkinLab's description of the frame parts and the user's glass colour.
+func (p *Pack) AeroJSON() ([]byte, error) {
+	return os.ReadFile(filepath.Join(p.Dir, "extracted", "aero", "aero.json"))
 }

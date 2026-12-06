@@ -59,6 +59,7 @@ func (h *host) Show(n string) {
 	if w := h.get(n); w != nil {
 		w.Show()
 		applyShape(n, w)
+		applyGlass(n, w)
 	}
 }
 func (h *host) Hide(n string) {

@@ -6,6 +6,7 @@
 //!   skinlab host-vis …                        (internal: records one visualization)
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod aero;
 mod download;
 mod gui;
 mod host;

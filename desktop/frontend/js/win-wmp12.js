@@ -185,16 +185,20 @@ export function wmp12Window(root) {
   const history = [];
 
   // ---- caption (glass) ----
+  const capMin = el("button", { class: "wm-cap min", title: "Minimise", "aria-label": "Minimise", onclick: () => winOp("minimize") }, el("i"));
+  const capMax = el("button", { class: "wm-cap max", title: "Maximise", "aria-label": "Maximise", onclick: () => toggleMax() }, el("i"));
+  const capClose = el("button", { class: "wm-cap close", title: "Close", "aria-label": "Quit Kororythm", onclick: () => winOp("quit") }, el("i"));
+  const capGlow = el("div", { class: "wm-capglow" });
+  const capBtns = el("div", { class: "wm-capbtns" }, capGlow, capMin, capMax, capClose);
   const caption = el("div", { class: "wm-caption" },
-    el("span", { class: "wm-app", html: parrot, title: "Kororythm" }),
+    el("span", { class: "wm-app", html: parrot }),
+    el("span", { class: "wm-title" }, "Kororythm"),
     el("span", { class: "spacer" }),
-    el("div", { class: "wm-capbtns" },
-      el("button", { class: "wm-cap min", title: "Minimise", "aria-label": "Minimise", onclick: () => winOp("minimize") }, el("i")),
-      el("button", { class: "wm-cap max", title: "Maximise", "aria-label": "Maximise", onclick: () => toggleMax() }, el("i")),
-      el("button", { class: "wm-cap close", title: "Close", "aria-label": "Quit Kororythm", onclick: () => winOp("quit") }, el("i"))));
+    capBtns);
   dragBy(caption);
   let restore = null;
   function toggleMax() {
+    setTimeout(() => setCapGlyph(capMax, restore ? "restore" : "max"), 50);
     if (restore) {
       winOp("resize", { w: restore.w, h: restore.h });
       move(restore.x - screenX, restore.y - screenY);
@@ -363,11 +367,23 @@ export function wmp12Window(root) {
   const viz = el("canvas", { class: "wm-viz", "aria-hidden": "true" });
   const npArt = el("div", { class: "wm-npart" });
   const npInfo = el("div", { class: "wm-npinfo" });
-  const nowPane = el("div", { class: "wm-now", hidden: true }, viz, npArt, npInfo);
+  const npTitle = el("div", { class: "wm-nptitle" });
+  const npSwitch = el("button", { class: "wm-npswitch", title: "Switch to Library", "aria-label": "Switch to Library", style: `background-image:${url("4190")}`, onclick: () => setView("lib") });
+  const nowPane = el("div", { class: "wm-now", hidden: true }, viz, npArt, npInfo, npTitle, npSwitch);
   nowPane.addEventListener("contextmenu", (e) => contextMenu(e.clientX, e.clientY, [
-    { label: `${vizMode === "prism" ? "● " : ""}Visualization: Prism light show`, run: () => { vizMode = "prism"; applyViz(); } },
-    { label: `${vizMode === "art" ? "● " : ""}Album art`, run: () => { vizMode = "art"; applyViz(); } },
-    "-", { label: "Go to Library", run: () => setView("lib") },
+    { label: "Show list", run: () => { setView("lib"); paneHidden = false; listPane.hidden = false; renderTabs(); } },
+    { label: "Full screen", run: () => toggleMax() },
+    "-",
+    { label: `${st?.shuffle ? "✓ " : ""}Shuffle`, run: () => cmd("shuffle", { on: !st?.shuffle }) },
+    { label: `${st?.repeat !== "off" ? "✓ " : ""}Repeat`, run: () => cmd("repeat") },
+    "-",
+    { label: `${vizMode === "none" ? "● " : ""}Visualizations ▸ No visualization`, run: () => { vizMode = "none"; applyViz(); } },
+    { label: `${vizMode === "art" ? "● " : ""}Visualizations ▸ Album art`, run: () => { vizMode = "art"; applyViz(); } },
+    { label: `${vizMode === "prism" ? "● " : ""}Visualizations ▸ Prism light show`, run: () => { vizMode = "prism"; applyViz(); } },
+    "-",
+    { label: "Lyrics…", run: () => winOp("open", { name: "lyrics" }) },
+    { label: "More options…", run: () => { setView("lib"); go("settings"); } },
+    { label: "Help with playback…", run: () => winOp("open", { name: "help" }) },
   ]));
   nowPane.addEventListener("dblclick", () => toggleMax());
   const applyViz = () => { nowPane.dataset.viz = vizMode; };
@@ -396,21 +412,26 @@ export function wmp12Window(root) {
     playGlow.classList.toggle("on", on);
   });
   const playPart = () => transport.part("#00ff00");
-  const mute = buttonGroup({ w: 39, h: 25, normal: "4619", hover: "4620", down: "4621", map: "4625",
+  const mute = buttonGroup({ w: 25, h: 25, normal: "4723", hover: "4724", down: "4725", map: "4726",
     buttons: {
       "#ff0000": { title: "Mute", glyph: "5247", onclick: () => { muted = !muted; if (muted) { lastVol = st?.volume || 0.8; cmd("volume", { v: 0 }); } else cmd("volume", { v: lastVol || 0.8 }); } },
-      "#00ff00": { title: "Volume", onclick: () => vol.el.focus() },
     } });
   let muted = false, lastVol = 0.8;
   const modeBtn = buttonGroup({ w: 25, h: 25, normal: "4723", hover: "4724", down: "4725", map: "4726", buttons: { "#ff0000": { title: "Switch to Now Playing", glyph: "4191", onclick: () => setView(view === "now" ? "lib" : "now") } } });
   const meta = el("div", { class: "wm-meta" });
   const time = el("button", { class: "wm-time", title: "Elapsed / remaining", onclick: () => { remaining = !remaining; } });
   let remaining = false;
+  // The player's own capsule (2164) with the buttons placed on it where it has room for them.
+  const place = (e, x, w, h) => { e.style.left = `${x}px`; e.style.top = `${34 - h / 2}px`; e.classList.add("wm-at"); return e; };
+  const capsule = el("div", { class: "wm-capsule", style: `background-image:${url("2164")}` },
+    place(shuffle.el, 110, 25, 25), place(repeat.el, 135, 25, 25),
+    place(transport.el, 171, 182, 51),
+    place(mute.el, 354, 25, 25), place(vol.el, 391, 80, 23));
   const transBar = el("div", { class: "wm-transbar" },
     seek.el,
     el("div", { class: "wm-transrow" },
-      el("div", { class: "wm-left" }, el("div", { class: "wm-miniart" }), el("div", { class: "wm-metawrap" }, meta, time)),
-      el("div", { class: "wm-controls" }, shuffle.el, repeat.el, el("div", { class: "wm-gap" }), transport.el, el("div", { class: "wm-gap" }), mute.el, vol.el),
+      el("div", { class: "wm-left" }, el("div", { class: "wm-metawrap" }, meta, time)),
+      capsule,
       el("div", { class: "wm-right" }, modeBtn.el)));
 
   // ---- missing images note ----
@@ -419,6 +440,7 @@ export function wmp12Window(root) {
     api("wmp12").then((s) => {
       packFound = s.found;
       root.classList.toggle("no-pack", !s.found);
+      applyFrame(s);
       if (s.found && !force) { packNote.hidden = true; return; }
       packNote.hidden = false;
       packNote.replaceChildren(el("div", { class: "wm-pn-box" },
@@ -438,10 +460,63 @@ export function wmp12Window(root) {
     }).catch(() => {});
   }
 
-  root.append(el("div", { class: "wm-frame" }, caption, address, commandBar, body, transBar, packNote, el("div", { class: "wm-grip", title: "Resize" })));
+  // ---- the Windows 7 frame: real caption buttons and glass (from aero.msstyles) ----
+  const DPI = devicePixelRatio > 1.75 ? 192 : devicePixelRatio > 1.37 ? 144 : devicePixelRatio > 1.12 ? 120 : 96;
+  let aero = null;
+  const frameEl = () => root.querySelector(".wm-frame");
+  function setCapGlyph(btn, kind) {
+    if (!aero) return;
+    const g = `glyph-${kind}-${DPI}`;
+    const part = aero.parts.find((p) => p.name === g);
+    if (!part) return;
+    const w = (part.rect[2] - part.rect[0]) * 96 / DPI, h = ((part.rect[3] - part.rect[1]) / part.frames) * 96 / DPI;
+    const i = btn.querySelector("i");
+    i.style.cssText = `width:${w}px;height:${h}px`;
+    for (const [k, f] of [["n", 0], ["h", 1], ["p", 2]]) i.style.setProperty(`--g${k}`, `url("${img(`${g}-${f}`, 1)}")`);
+  }
+  function applyFrame(s) {
+    root.classList.toggle("glass", !!s.glass);
+    if (s.aero && !aero) api("wmp12/aero").then((a) => {
+      aero = a;
+      root.classList.add("aero");
+      const c = a.colorization || {};
+      // Windows 7 mixed the glass from the blurred background, the colour and the afterglow.
+      const rgb = (v) => [(v >>> 16) & 255, (v >>> 8) & 255, v & 255];
+      const cb = c.color_balance ?? 8, ab = c.afterglow_balance ?? 43;
+      const [r1, g1, b1] = rgb(c.color ?? 0x6b74b8fc), [r2, g2, b2] = rgb(c.afterglow ?? 0x6b74b8fc);
+      const mix = (x, y) => Math.round((x * cb + y * ab) / Math.max(1, cb + ab));
+      const f = frameEl();
+      f.style.setProperty("--tint", `rgba(${mix(r1, r2)},${mix(g1, g2)},${mix(b1, b2)},${Math.min(0.85, ((cb + ab) / 100) * 0.8).toFixed(2)})`);
+      f.style.setProperty("--reflection", `url("${img("glass-reflection", 1)}")`);
+      for (const [btn, part] of [[capMin, "caption-min"], [capMax, "caption-max"], [capClose, "caption-close"]]) {
+        const p = a.parts.find((x) => x.name === part);
+        if (!p) continue;
+        const [l, r, t, b] = p.sizing || [12, 12, 6, 8];
+        btn.style.borderImageSlice = `${t} ${r} ${b} ${l} fill`;
+        btn.style.borderWidth = `${t}px ${r}px ${b}px ${l}px`;
+        for (const [k, i] of [["n", 0], ["h", 1], ["p", 2]]) btn.style.setProperty(`--b${k}`, `url("${img(`${part}-${i}`, 1)}")`);
+      }
+      setCapGlyph(capMin, "min"); setCapGlyph(capMax, restore ? "restore" : "max"); setCapGlyph(capClose, "close");
+      capGlow.style.setProperty("--glow-caption", `url("${img("glow-caption", 1)}")`);
+      capGlow.style.setProperty("--glow-close", `url("${img("glow-close", 1)}")`);
+    }).catch(() => {});
+  }
+  for (const b of [capMin, capMax, capClose]) {
+    b.addEventListener("pointerenter", () => {
+      if (!aero) return;
+      capGlow.className = `wm-capglow on ${b === capClose ? "close" : ""}`;
+      capGlow.style.left = `${b.offsetLeft + b.offsetWidth / 2}px`;
+    });
+    b.addEventListener("pointerleave", () => { capGlow.className = "wm-capglow"; });
+  }
+
+  const client = el("div", { class: "wm-client", style: `--libbg:${url("LIBRARY_BACKGROUND7_PNG", 1)}` }, commandBar, body, transBar);
+  root.append(el("div", { class: "wm-frame" }, caption, address, client, packNote, el("div", { class: "wm-grip", title: "Resize" })));
   setupGrip(root.querySelector(".wm-grip"));
   renderTree(); renderTabs(); renderCrumbs("albums");
   showPackInfo(false);
+  // Windows turns the blur on as the window first shows: look again shortly after.
+  for (const ms of [1200, 4000]) setTimeout(() => api("wmp12").then(applyFrame).catch(() => {}), ms);
 
   function setView(v, quiet) {
     view = v;
@@ -494,14 +569,14 @@ export function wmp12Window(root) {
       mute.setGlyph("#ff0000", muted ? "5244" : s.volume < 0.34 ? "5245" : s.volume < 0.67 ? "5246" : "5247");
       if (!vol.dragging()) vol.set(s.volume);
       meta.textContent = t ? `${t.title}${t.artist ? " — " + t.artist : ""}` : "";
-      root.querySelector(".wm-miniart").hidden = !t;
+      npTitle.textContent = t ? (t.album || t.title) : "";
       npInfo.replaceChildren(
         el("div", { class: "wm-np-t" }, t?.title || "Nothing playing"),
         el("div", { class: "wm-np-a" }, t ? [t.artist, t.album].filter(Boolean).join(" — ") : "Pick something in the Library"),
         t ? el("div", { class: "wm-np-f" }, [t.codec, t.bitDepth ? `${t.bitDepth}-bit` : "", t.sampleRate ? `${t.sampleRate / 1000} kHz` : ""].filter(Boolean).join(" · ")) : null);
       if (t?.id !== artId) {
         artId = t?.id;
-        for (const box of [listArt, npArt, root.querySelector(".wm-miniart")]) {
+        for (const box of [listArt, npArt]) {
           box.replaceChildren();
           const ph = el("div", { class: "wm-artph", style: `background-image:${url("ALBUM_0_PNG")}` });
           box.append(ph);

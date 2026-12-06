@@ -1,5 +1,5 @@
 /* ===== Windows drawn as objects (iPod, phone) or with their own frame (Prism) ===== */
-.win.w-pod, .win.w-cover, .win.w-prism {
+.win.w-pod, .win.w-cover, .win.w-prism, .win.w-wmp12 {
   background: transparent !important; border: 0; box-shadow: none; border-radius: 0;
 }
 

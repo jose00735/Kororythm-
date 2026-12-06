@@ -1,4 +1,4 @@
-KORORYTHM SKINLAB 0.1.7
+KORORYTHM SKINLAB 0.1.8
 =======================
 
 SkinLab pulls Windows Media Player 12's look out of a Windows 7 volume
@@ -19,7 +19,10 @@ THE STEPS
 ---------
 1. Find Windows Media Player   wmploc.dll, wmp.dll, language files, skins, registry
 2. List what's inside          every image, layout and string in those files
-3. Extract images and layouts  saves them as PNG / XML / text
+3. Extract images and layouts  saves them as PNG / XML / text, and the
+                               Windows 7 window frame (caption buttons, their
+                               glows, the glass texture, your glass colour)
+                               from aero.msstyles into extracted\aero
 4. Sort and choose             groups them (orb, buttons, seek bar, glass...).
                                Click a thumbnail to leave it out of the pack.
 5. Record the visualizations   loads Alchemy, Bars and Waves and the rest from

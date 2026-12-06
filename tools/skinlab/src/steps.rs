@@ -118,6 +118,10 @@ pub fn locate(p: &Project, m: &mut Manifest, r: &Reporter) -> Result<()> {
     if let Some(hive) = find_path_ci(&root, "Windows/System32/config/SOFTWARE") {
         add("registry", hive, m);
     }
+    // The Windows 7 window frame (caption buttons, glass texture) for the Aero look.
+    if let Some(theme) = find_path_ci(&root, "Windows/Resources/Themes/Aero/aero.msstyles") {
+        add("theme", theme, m);
+    }
     if !m.files.iter().any(|f| f.role == "resources") {
         bail!("Windows Media Player's resource files (wmploc.dll, wmp.dll) aren't on this volume. Is Windows Media Player installed on it?");
     }
@@ -316,6 +320,19 @@ pub fn extract(p: &Project, m: &mut Manifest, r: &Reporter) -> Result<()> {
                 r.log(format!("  unpacked skin {}", Path::new(&f.path).file_name().unwrap().to_string_lossy()));
             }
         }
+    }
+    // The Windows 7 frame: caption buttons, glows, glyphs and the glass texture.
+    if let Some(theme) = m.files.iter().find(|f| f.role == "theme").map(|f| f.path.clone()) {
+        r.log(format!("  reading the Windows 7 window frame from {theme}…"));
+        match crate::aero::extract(Path::new(&theme), Path::new(&m.source), &base.join("aero"), r) {
+            Ok(n) => written += n,
+            Err(e) => {
+                r.log(format!("    the window frame couldn't be read: {e:#}"));
+                m.warn(Step::Extract, format!("Windows 7 frame not extracted: {e:#}"));
+            }
+        }
+    } else {
+        r.log("  no Aero theme on the volume (Windows\\Resources\\Themes\\Aero\\aero.msstyles): the window frame isn't extracted");
     }
     r.log(format!("Saved {written} images and the layouts and strings into {}", base.display()));
     m.mark(Step::Extract, format!("{written} images saved"));

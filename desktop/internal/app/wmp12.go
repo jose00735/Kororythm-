@@ -5,10 +5,18 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"sync/atomic"
 
 	"github.com/jose00735/kororythm/desktop/internal/settings"
 	"github.com/jose00735/kororythm/desktop/internal/wmp12"
 )
+
+// glass reports whether Windows blurs behind the Media Player 12 window (set by
+// the Windows shell when it turns the blur on).
+var glass atomic.Bool
+
+// SetGlass records whether the live blur behind the window is on.
+func SetGlass(on bool) { glass.Store(on) }
 
 // The Media Player 12 layout's images come from the user's own SkinLab folder.
 var (
@@ -21,7 +29,7 @@ func (a *App) wmp() (*wmp12.Pack, wmp12.Status) {
 	defer wmpMu.Unlock()
 	custom := a.Set.Get().WmpPack
 	if wmpPack != nil && (custom == "" || wmpPack.Dir == custom) && wmp12.Valid(wmpPack.Dir) {
-		return wmpPack, wmp12.Status{Found: true, Dir: wmpPack.Dir}
+		return wmpPack, wmp12.Status{Found: true, Dir: wmpPack.Dir, Aero: wmp12.HasAero(wmpPack.Dir)}
 	}
 	p, st := wmp12.Find(custom)
 	wmpPack = p
@@ -31,7 +39,24 @@ func (a *App) wmp() (*wmp12.Pack, wmp12.Status) {
 func (a *App) wmpRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/wmp12", func(w http.ResponseWriter, r *http.Request) {
 		_, st := a.wmp()
-		writeJSON(w, st)
+		writeJSON(w, struct {
+			wmp12.Status
+			Glass bool `json:"glass"`
+		}{st, glass.Load()})
+	})
+	mux.HandleFunc("GET /api/wmp12/aero", func(w http.ResponseWriter, r *http.Request) {
+		p, _ := a.wmp()
+		var b []byte
+		var err error
+		if p != nil {
+			b, err = p.AeroJSON()
+		}
+		if p == nil || err != nil {
+			http.Error(w, "no Windows 7 frame in the SkinLab folder", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(b)
 	})
 	mux.HandleFunc("GET /api/wmp12/img/{name}", func(w http.ResponseWriter, r *http.Request) {
 		p, _ := a.wmp()
