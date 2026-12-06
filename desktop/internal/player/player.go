@@ -360,6 +360,9 @@ func (p *Player) SetLook(f func(*settings.Data)) { p.set.Update(f); p.changed() 
 // Bars returns visualizer bars.
 func (p *Player) Bars(n int) []float64 { return p.eng.Bars(n) }
 
+// Levels returns the spectrum and waveform for the Battery visualization.
+func (p *Player) Levels() []byte { return p.eng.Levels() }
+
 // Tick is the light-weight position update sent several times a second.
 type Tick struct {
 	Playing    bool  `json:"playing"`

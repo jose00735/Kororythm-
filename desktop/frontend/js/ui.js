@@ -114,7 +114,7 @@ export function titleBar(title, { closable = true } = {}) {
     contextMenu(r.left, r.bottom + 2, [
       { label: "Help & what's new  (F1)", run: () => winOp("open", { name: "help" }) },
       "-",
-      ...[["classic", "Classic"], ["pod", "Pod"], ["prism", "Prism"], ["cover", "Cover Stage"]].map(([id, n], i) => ({ label: `Layout: ${n}  (Ctrl+${i + 1})`, run: () => cmdLayout(id) })),
+      ...[["classic", "Classic"], ["pod", "Pod"], ["wmp12", "Media Player 12"], ["cover", "Cover Stage"]].map(([id, n], i) => ({ label: `Layout: ${n}  (Ctrl+${i + 1})`, run: () => cmdLayout(id) })),
       "-",
       ...[["neon", "Neon"], ["hifi", "HiFi"], ["pod", "Pod"], ["chrome", "Chrome Deck"]].map(([id, n]) => ({ label: `Skin: ${n}`, run: () => api("cmd", { op: "skin", name: id }) })),
       "-",
@@ -171,19 +171,46 @@ export function resizeGrip() {
   return g;
 }
 
-/** A small right-click menu. items: [{label, run}] or "-" for a divider. */
+/**
+ * A small right-click menu. items: [{label, run}], "-" for a divider, or
+ * {label, sub: [items]} for an item that opens another menu beside it.
+ */
 export function contextMenu(x, y, items) {
-  document.querySelector(".ctx")?.remove();
-  const m = el("div", { class: "ctx", role: "menu" },
-    items.map((it) => it === "-" ? el("div", { class: "ctx-sep" }) :
-      el("button", { class: "ctx-item", role: "menuitem", onclick: () => { m.remove(); it.run(); } }, it.label)));
-  document.body.append(m);
-  const r = m.getBoundingClientRect();
-  m.style.left = `${Math.min(x, innerWidth - r.width - 4)}px`;
-  m.style.top = `${Math.min(y, innerHeight - r.height - 4)}px`;
-  const close = (e) => { if (!m.contains(e.target)) { m.remove(); removeEventListener("pointerdown", close, true); } };
+  document.querySelectorAll(".ctx").forEach((m) => m.remove());
+  const closeAll = () => { document.querySelectorAll(".ctx").forEach((m) => m.remove()); removeEventListener("pointerdown", close, true); };
+  const build = (list, px, py, level, backX = px) => {
+    const m = el("div", { class: "ctx", role: "menu", "data-level": level });
+    let child = null;
+    const openSub = (btn, it) => {
+      child?.remove();
+      const r = btn.getBoundingClientRect();
+      child = build(it.sub, r.right - 2, r.top - 4, level + 1, m.getBoundingClientRect().left + 2);
+    };
+    for (const it of list) {
+      if (it === "-") { m.append(el("div", { class: "ctx-sep" })); continue; }
+      const btn = el("button", { class: `ctx-item${it.sub ? " ctx-has" : ""}`, role: "menuitem", "aria-haspopup": it.sub ? "menu" : null }, it.label);
+      if (it.sub) {
+        btn.addEventListener("pointerenter", () => openSub(btn, it));
+        btn.addEventListener("click", () => openSub(btn, it));
+        btn.addEventListener("keydown", (e) => { if (e.key === "ArrowRight") { openSub(btn, it); child.querySelector("button")?.focus(); } });
+      } else {
+        btn.addEventListener("pointerenter", () => { child?.remove(); child = null; });
+        btn.addEventListener("click", () => { closeAll(); it.run(); });
+      }
+      if (level > 0) btn.addEventListener("keydown", (e) => { if (e.key === "ArrowLeft" || e.key === "Escape") { e.stopPropagation(); m.remove(); } });
+      m.append(btn);
+    }
+    document.body.append(m);
+    const r = m.getBoundingClientRect();
+    const left = level > 0 && px + r.width > innerWidth - 4 ? backX - r.width : px;
+    m.style.left = `${Math.max(4, Math.min(left, innerWidth - r.width - 4))}px`;
+    m.style.top = `${Math.max(4, Math.min(py, innerHeight - r.height - 4))}px`;
+    return m;
+  };
+  const close = (e) => { if (!e.target.closest(".ctx")) closeAll(); };
+  const root = build(items, x, y, 0);
   setTimeout(() => addEventListener("pointerdown", close, true));
-  m.querySelector("button")?.focus();
+  root.querySelector("button")?.focus();
 }
 
 /**
@@ -207,4 +234,25 @@ export function ask(message, { input = false, value = "", ok = "OK", danger = fa
     (field || okBtn).focus();
     field?.select();
   });
+}
+
+/** Lets an element drag the whole window (snapping is done in Go). */
+export function dragBy(handle, skip = "") {
+  let start = null, raf = 0, pending = null;
+  const end = () => { if (start) { start = null; winOp("dragEnd"); } };
+  handle.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("button, input, .slider" + (skip ? ", " + skip : "")) || e.button !== 0) return;
+    start = { x: e.screenX, y: e.screenY };
+    handle.setPointerCapture(e.pointerId);
+    winOp("dragStart");
+  });
+  handle.addEventListener("pointermove", (e) => {
+    if (!start) return;
+    if (e.buttons === 0) return end(); // the button came up where we didn't hear it
+    pending = { dx: Math.round(e.screenX - start.x), dy: Math.round(e.screenY - start.y) };
+    if (!raf) raf = requestAnimationFrame(() => { raf = 0; winOp("dragMove", pending); });
+  });
+  handle.addEventListener("pointerup", end);
+  handle.addEventListener("pointercancel", end);
+  handle.addEventListener("lostpointercapture", end);
 }

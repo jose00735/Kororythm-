@@ -13,6 +13,8 @@ const fftSize = 2048
 type Spectrum struct {
 	mu    sync.Mutex
 	ring  [fftSize]float32
+	left  [fftSize]float32
+	right [fftSize]float32
 	pos   int
 	rate  int
 	win   [fftSize]float64
@@ -38,6 +40,8 @@ func (s *Spectrum) Write(buf []float32, channels int) {
 			m += buf[i+c]
 		}
 		s.ring[s.pos] = m / float32(channels)
+		s.left[s.pos] = buf[i]
+		s.right[s.pos] = buf[i+channels-1]
 		s.pos = (s.pos + 1) % fftSize
 	}
 }
@@ -46,6 +50,8 @@ func (s *Spectrum) Write(buf []float32, channels int) {
 func (s *Spectrum) Silence() {
 	s.mu.Lock()
 	s.ring = [fftSize]float32{}
+	s.left = [fftSize]float32{}
+	s.right = [fftSize]float32{}
 	s.mu.Unlock()
 }
 
@@ -82,6 +88,48 @@ func (s *Spectrum) Bars(n int) []float64 {
 		out[b] = math.Max(0, math.Min(1, (db+60)/60))
 	}
 	return out
+}
+
+// LevelSize is the length of what Levels returns.
+const LevelSize = 4096
+
+// Levels returns what Windows Media Player hands its visualizations (a
+// TimedLevel): the spectrum of each channel as 1024 bytes from 0 Hz up to half
+// the sample rate, then the last 1024 samples of each channel's waveform as
+// bytes centred on 128. Layout: freq L, freq R, wave L, wave R.
+func (s *Spectrum) Levels() []byte {
+	out := make([]byte, LevelSize)
+	s.mu.Lock()
+	xl := make([]complex128, fftSize)
+	xr := make([]complex128, fftSize)
+	for i := 0; i < fftSize; i++ {
+		j := (s.pos + i) % fftSize
+		xl[i] = complex(float64(s.left[j])*s.win[i], 0)
+		xr[i] = complex(float64(s.right[j])*s.win[i], 0)
+	}
+	for i := 0; i < 1024; i++ {
+		j := (s.pos + fftSize - 1024 + i) % fftSize
+		out[2048+i] = waveByte(s.left[j])
+		out[3072+i] = waveByte(s.right[j])
+	}
+	s.mu.Unlock()
+	fft(xl)
+	fft(xr)
+	for i := 0; i < 1024; i++ {
+		out[i] = freqByte(cmplx.Abs(xl[i]) / float64(fftSize) * 4)
+		out[1024+i] = freqByte(cmplx.Abs(xr[i]) / float64(fftSize) * 4)
+	}
+	return out
+}
+
+func waveByte(v float32) byte {
+	return byte(math.Max(0, math.Min(255, 128+float64(v)*127)))
+}
+
+// freqByte maps -72 dB .. 0 dB onto 0..255.
+func freqByte(m float64) byte {
+	db := 20 * math.Log10(m+1e-9)
+	return byte(math.Max(0, math.Min(255, (db+72)/72*255)))
 }
 
 // fft is an in-place radix-2 Cooley–Tukey transform; len(x) must be a power of two.

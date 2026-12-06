@@ -17,13 +17,12 @@ var (
 )
 
 // shape is how a window's outline is cut: an inset rectangle with round corners,
-// matching what the page draws (the iPod body, the phone, the Prism frame).
+// matching what the page draws (the iPod body, the phone).
 type shape struct{ left, top, right, bottom, radius int }
 
 var shapes = map[string]shape{
 	"pod":   {6, 6, 6, 6, 34},
 	"cover": {12, 8, 12, 8, 48},
-	"prism": {0, 0, 0, 0, 8},
 }
 
 // applyShape cuts the window to its outline, so clicks in the transparent

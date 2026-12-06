@@ -92,19 +92,19 @@ func TestLayoutsShowTheirWindows(t *testing.T) {
 		"player":  {Rect: Rect{0, 0, 460, 180}, Open: true},
 		"eq":      {Rect: Rect{0, 180, 460, 196}, Open: true},
 		"pod":     {Rect: Rect{600, 0, 330, 560}},
-		"prism":   {Rect: Rect{100, 100, 980, 640}},
+		"wmp12":   {Rect: Rect{100, 100, 980, 640}},
 		"library": {Rect: Rect{500, 0, 600, 600}, Open: true},
 	})
-	m.SetLayout("prism")
-	if h.shown["player"] || h.shown["eq"] || !h.shown["prism"] || !h.shown["library"] {
-		t.Fatalf("prism layout shows %v", h.shown)
+	m.SetLayout("wmp12")
+	if h.shown["player"] || h.shown["eq"] || !h.shown["wmp12"] || !h.shown["library"] {
+		t.Fatalf("wmp12 layout shows %v", h.shown)
 	}
-	m.SetOpen("pod", true) // the iPod is only a layout now, never a browser over Prism
+	m.SetOpen("pod", true) // the iPod is only a layout now, never a browser over Media Player 12
 	if h.shown["pod"] {
-		t.Fatal("pod must not float over prism")
+		t.Fatal("pod must not float over wmp12")
 	}
 	m.SetLayout("classic")
-	if !h.shown["player"] || !h.shown["eq"] || h.shown["prism"] || h.shown["pod"] {
+	if !h.shown["player"] || !h.shown["eq"] || h.shown["wmp12"] || h.shown["pod"] {
 		t.Fatalf("classic layout shows %v", h.shown)
 	}
 }

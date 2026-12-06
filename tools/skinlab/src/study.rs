@@ -71,7 +71,9 @@ public class SkinLabExport extends GhidraScript {
                 a = a.add(1);
             }
         }
-        Pattern named = Pattern.compile("(?i)(bars|wave|battery|spectrum|scope|visuali|effect|ocean|firestorm|plenoptic)");
+        // Visualization classes by name (with Microsoft's symbols the classes keep their names):
+        // the Battery engine's shifts and effects, the bars, and anything named like a visualization.
+        Pattern named = Pattern.compile("(?i)(bars|wave|battery|spectrum|scope|visuali|effect|ocean|firestorm|plenoptic|shift|shiitake|twirl|swirl|starburst|plane|gradiant|gradient|scribble|jdar|edgetrace|edge|surface|renderdata|palette|transform)");
         for (Function f : fm.getFunctions(true)) {
             if (named.matcher(f.getName(true)).find()) seeds.add(f);
         }

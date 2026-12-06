@@ -117,9 +117,9 @@
 .wm-now[data-viz="art"] .wm-viz { display: none; }
 .wm-now[data-viz="art"] { background: #000 var(--i-5321, url("/api/wmp12/img/5321")) center / cover; }
 .wm-npart { position: absolute; width: 200px; height: 200px; left: 50%; top: 42%; transform: translate(-50%, -50%); box-shadow: 0 10px 30px rgba(0,0,0,0.8); -webkit-box-reflect: below 2px linear-gradient(transparent 60%, rgba(255,255,255,0.28)); }
-.wm-now[data-viz="prism"] .wm-npart { width: 96px; height: 96px; left: 20px; top: auto; bottom: 18px; transform: none; -webkit-box-reflect: none; }
+.wm-now[data-viz="battery"] .wm-npart { width: 96px; height: 96px; left: 20px; top: auto; bottom: 18px; transform: none; -webkit-box-reflect: none; }
 .wm-npinfo { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; color: #fff; text-shadow: 0 1px 6px #000; }
-.wm-now[data-viz="prism"] .wm-npinfo { left: 128px; text-align: left; bottom: 22px; }
+.wm-now[data-viz="battery"] .wm-npinfo { left: 128px; text-align: left; bottom: 22px; }
 .wm-np-t { font-size: 20px; }
 .wm-np-a { font-size: 13px; opacity: 0.85; }
 .wm-np-f { font-size: 11px; opacity: 0.65; margin-top: 2px; }

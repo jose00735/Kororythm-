@@ -22,7 +22,7 @@ import (
 )
 
 // Version is shown in the About box and the installer.
-var Version = "2.4.2"
+var Version = "2.5.0"
 
 // Windows of the Classic layout, with their default places.
 var Windows = map[string]winmgr.State{
@@ -31,7 +31,6 @@ var Windows = map[string]winmgr.State{
 	"playlist":  {Rect: winmgr.Rect{X: 120, Y: 466, W: 460, H: 330}, Open: true},
 	"library":   {Rect: winmgr.Rect{X: 580, Y: 90, W: 680, H: 706}, Open: false},
 	"pod":       {Rect: winmgr.Rect{X: 160, Y: 80, W: 340, H: 580}},
-	"prism":     {Rect: winmgr.Rect{X: 120, Y: 70, W: 1000, H: 660}},
 	"cover":     {Rect: winmgr.Rect{X: 180, Y: 40, W: 400, H: 800}},
 	"wmp12":     {Rect: winmgr.Rect{X: 110, Y: 60, W: 1060, H: 720}},
 	"downloads": {Rect: winmgr.Rect{X: 640, Y: 120, W: 600, H: 560}},
@@ -94,6 +93,10 @@ func New(dir string, host winmgr.Host) (*App, error) {
 	}
 	a.Win.Restore(saved)
 	if d := set.Get(); d.Layout != "" {
+		if d.Layout == "prism" { // Prism is gone: its place went to Media Player 12
+			set.Update(func(d *settings.Data) { d.Layout = "wmp12" })
+			d.Layout = "wmp12"
+		}
 		a.Win.SetLayout(d.Layout)
 	}
 
@@ -250,6 +253,11 @@ func (a *App) ticker() {
 		}
 		if quiet < 20 {
 			a.Hub.Send("bars", a.Player.Bars(64))
+		}
+		// Media Player 12's Battery reads the full spectrum and waveform; it
+		// keeps fading out on its own once these stop.
+		if quiet < 20 && a.Win.Layout() == "wmp12" {
+			a.Hub.Send("levels", a.Player.Levels())
 		}
 	}
 }

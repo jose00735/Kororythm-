@@ -3,12 +3,11 @@
 // (Kororythm ships none of them). The images are asked for by the player's own
 // resource names, the way its skin did: 4153 is the transport group, 4157 the
 // colour map that says which pixel belongs to which button, and so on.
-import { el, fmt, contextMenu, ask } from "./ui.js";
+import { el, fmt, contextMenu, ask, dragBy } from "./ui.js";
 import { cmd, winOp, api } from "./bridge.js";
 import { icon, parrot } from "./icons.js";
 import { createBrowser } from "./win-library.js";
-import { prismEngine, energy } from "./prism.js";
-import { dragBy } from "./win-prism.js";
+import { batteryEngine, PRESETS } from "./battery.js";
 
 // On a scaled screen (125 %, 150 %…) every picture is made at exactly the screen's
 // pixel size from SkinLab's 4x Real-ESRGAN copy, so the browser draws it 1:1.
@@ -184,11 +183,15 @@ const NAV = [
 export function wmp12Window(root) {
   let st = null;
   let tick = { positionMs: 0, durationMs: 0, playing: false, at: Date.now() };
-  let bars = new Array(64).fill(0);
   let view = "lib"; // or "now"
   let tab = "play";
   let packFound = false;
-  let vizMode = "prism";
+  const saved = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
+  const save = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } };
+  let vizMode = saved("wmp12.viz", "battery");
+  if (!["none", "art", "battery"].includes(vizMode)) vizMode = "battery";
+  let batteryPick = saved("wmp12.battery", "Randomization");
+  let levels = null, levelsAt = 0;
   const history = [];
 
   // ---- caption (glass) ----
@@ -252,7 +255,6 @@ export function wmp12Window(root) {
       "-",
       { label: "Layout: Classic", run: () => cmd("layout", { name: "classic" }) },
       { label: "Layout: Pod", run: () => cmd("layout", { name: "pod" }) },
-      { label: "Layout: Prism", run: () => cmd("layout", { name: "prism" }) },
       { label: "Layout: Cover Stage", run: () => cmd("layout", { name: "cover" }) },
       "-",
       { label: "Where are the Media Player images?…", run: () => showPackInfo(true) },
@@ -370,7 +372,7 @@ export function wmp12Window(root) {
     listRows.querySelector(".cur")?.scrollIntoView({ block: "nearest" });
   }
 
-  // ---- Now Playing view: the old light show (or the album art) ----
+  // ---- Now Playing view: Battery (or the album art) ----
   const viz = el("canvas", { class: "wm-viz", "aria-hidden": "true" });
   const npArt = el("div", { class: "wm-npart" });
   const npInfo = el("div", { class: "wm-npinfo" });
@@ -384,9 +386,15 @@ export function wmp12Window(root) {
     { label: `${st?.shuffle ? "✓ " : ""}Shuffle`, run: () => cmd("shuffle", { on: !st?.shuffle }) },
     { label: `${st?.repeat !== "off" ? "✓ " : ""}Repeat`, run: () => cmd("repeat") },
     "-",
-    { label: `${vizMode === "none" ? "● " : ""}Visualizations ▸ No visualization`, run: () => { vizMode = "none"; applyViz(); } },
-    { label: `${vizMode === "art" ? "● " : ""}Visualizations ▸ Album art`, run: () => { vizMode = "art"; applyViz(); } },
-    { label: `${vizMode === "prism" ? "● " : ""}Visualizations ▸ Prism light show`, run: () => { vizMode = "prism"; applyViz(); } },
+    { label: "Visualizations", sub: [
+      { label: `${vizMode === "none" ? "● " : ""}No visualization`, run: () => setViz("none") },
+      { label: `${vizMode === "art" ? "● " : ""}Album art`, run: () => setViz("art") },
+      "-",
+      { label: `${vizMode === "battery" ? "● " : ""}Battery`, sub: [
+        { label: `${vizMode === "battery" && batteryPick === "Randomization" ? "● " : ""}Randomization`, run: () => pickBattery("Randomization") },
+        ...PRESETS.map((p) => ({ label: `${vizMode === "battery" && batteryPick === p.name ? "● " : ""}${p.name}`, run: () => pickBattery(p.name) })),
+      ] },
+    ] },
     "-",
     { label: "Lyrics…", run: () => winOp("open", { name: "lyrics" }) },
     { label: "More options…", run: () => { setView("lib"); go("settings"); } },
@@ -394,6 +402,7 @@ export function wmp12Window(root) {
   ]));
   nowPane.addEventListener("dblclick", () => toggleMax());
   const applyViz = () => { nowPane.dataset.viz = vizMode; };
+  function setViz(m) { vizMode = m; save("wmp12.viz", m); applyViz(); }
   applyViz();
 
   const body = el("div", { class: "wm-body" }, tree, el("div", { class: "wm-centre" }, libPane, nowPane), listPane);
@@ -462,7 +471,7 @@ export function wmp12Window(root) {
         s.found || !s.looked?.length ? null : el("div", { class: "wm-pn-looked" }, `Looked in: ${s.looked.join(" · ")}`),
         el("div", { class: "wm-pn-row" },
           el("button", { class: "wm-pbtn", onclick: () => api("wmp12/folder", { pick: true }).then(() => location.reload()) }, "Choose the SkinLab folder…"),
-          s.found ? el("button", { class: "wm-pbtn", onclick: () => { packNote.hidden = true; } }, "OK") : el("button", { class: "wm-pbtn", onclick: () => cmd("layout", { name: "prism" }) }, "Use Prism instead"),
+          s.found ? el("button", { class: "wm-pbtn", onclick: () => { packNote.hidden = true; } }, "OK") : el("button", { class: "wm-pbtn", onclick: () => cmd("layout", { name: "classic" }) }, "Use Classic instead"),
           el("button", { class: "wm-pbtn", onclick: () => location.reload() }, "Look again"))));
     }).catch(() => {});
   }
@@ -544,16 +553,46 @@ export function wmp12Window(root) {
 
   const position = () => tick.playing ? Math.min(tick.durationMs || Infinity, tick.positionMs + (Date.now() - tick.at)) : tick.positionMs;
 
-  // ---- light show loop (the existing visualization) ----
-  const eng = prismEngine(viz);
-  let lastT = performance.now();
-  const sm = [0, 0, 0];
+  // ---- Battery, Media Player 12's visualization (battery.js) ----
+  let battery = null;
+  try { battery = batteryEngine(viz); } catch (e) { console.error("Battery", e); }
+  let nextRandom = 0;
+  function pickBattery(name) {
+    batteryPick = name; save("wmp12.battery", name);
+    setViz("battery");
+    nextRandom = 0;
+    if (name !== "Randomization") battery?.load(PRESETS.find((p) => p.name === name) || PRESETS[0]);
+  }
+  if (batteryPick !== "Randomization" && !PRESETS.some((p) => p.name === batteryPick)) batteryPick = "Randomization";
+  if (batteryPick !== "Randomization") battery?.load(PRESETS.find((p) => p.name === batteryPick));
+  const fitViz = () => {
+    const r = viz.getBoundingClientRect();
+    const w = Math.round(r.width * devicePixelRatio), h = Math.round(r.height * devicePixelRatio);
+    const k = Math.min(1, 2048 / Math.max(w, h, 1)); // keep it light on huge screens
+    const cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
+    if (viz.width !== cw || viz.height !== ch) { viz.width = cw; viz.height = ch; }
+  };
+  let lastT = performance.now(), acc = 0;
   (function loop(now) {
-    const dt = Math.min(0.05, (now - lastT) / 1000 || 0.016); lastT = now;
-    const [b, m, h] = energy(bars);
-    const idle = tick.playing ? 0 : 0.12;
-    sm[0] += ((tick.playing ? b : idle) - sm[0]) * 0.35; sm[1] += ((tick.playing ? m : idle) - sm[1]) * 0.3; sm[2] += ((tick.playing ? h : idle * 0.5) - sm[2]) * 0.3;
-    if (view === "now" && vizMode === "prism" && !document.hidden) { eng.step(dt, sm[0], sm[1], sm[2]); eng.present(); }
+    const dt = Math.min(0.25, (now - lastT) / 1000 || 0); lastT = now;
+    if (battery && view === "now" && vizMode === "battery" && !document.hidden) {
+      if (batteryPick === "Randomization" && now >= nextRandom) { // a new preset every 20–40 s
+        const cur = battery.preset;
+        let p; do { p = PRESETS[Math.floor(Math.random() * PRESETS.length)]; } while (PRESETS.length > 1 && p === cur);
+        battery.load(p);
+        nextRandom = now + 20000 + Math.random() * 20000;
+      }
+      fitViz();
+      acc += dt;
+      let n = 0;
+      while (acc >= 1 / 30 && n < 3) { // Battery's own pace: 30 frames a second
+        acc -= 1 / 30; n++;
+        const fresh = tick.playing && levels && now - levelsAt < 500;
+        battery.step(fresh ? levels : tick.playing ? battery.silent : null);
+      }
+      if (acc > 0.2) acc = 0;
+      if (n) battery.present();
+    }
     const pos = position(), dur = tick.durationMs || st?.track?.durationMs || 0;
     if (!seek.dragging()) seek.set(dur ? pos / dur : 0);
     time.textContent = remaining && dur ? `-${fmt(dur - pos)}` : fmt(pos);
@@ -600,7 +639,12 @@ export function wmp12Window(root) {
       renderList();
     },
     tick(t) { tick = { ...t, at: Date.now() }; },
-    bars(b) { bars = b; },
+    levels(l) {
+      if (typeof l !== "string") return;
+      const bin = atob(l), out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      if (out.length === 4096) { levels = out; levelsAt = performance.now(); }
+    },
   };
 }
 

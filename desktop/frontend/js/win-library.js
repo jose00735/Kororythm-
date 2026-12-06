@@ -7,8 +7,7 @@ const SECTIONS = [
 ];
 const LAYOUTS = [
   ["classic", "Classic", "Winamp-style floating windows"], ["pod", "Pod", "An iPod with a click wheel"],
-  ["prism", "Prism", "Media player with a light show"], ["cover", "Cover Stage", "A phone with cover flow"],
-  ["wmp12", "Media Player 12", "Windows Media Player 12, with its own images (from SkinLab)"],
+  ["wmp12", "Media Player 12", "Windows Media Player 12, with its own images (from SkinLab)"], ["cover", "Cover Stage", "A phone with cover flow"],
 ];
 const SKINS = [
   ["neon", "Neon", "Dark glass and cyan glow", ["#04060b", "#00e5ff", "#ff6a00"]],
@@ -59,7 +58,7 @@ export function libraryWindow(root) {
 /**
  * The library browser (artists, albums, songs, genres, decades, playlists,
  * settings) drawn into main, with a breadcrumb in crumbs. Shared by the Library
- * window and the Prism window.
+ * window and the Media Player 12 window.
  */
 export function createBrowser({ main, crumbs, onSection = () => {} }) {
   let st = null;

@@ -45,13 +45,12 @@ type win struct {
 var Layouts = map[string][]string{
 	"classic": {"player", "eq", "playlist"},
 	"pod":     {"pod"},
-	"prism":   {"prism"},
 	"cover":   {"cover"},
 	"wmp12":   {"wmp12"},
 }
 
 // Main is each layout's own window, which is always shown in that layout.
-var Main = map[string]string{"classic": "player", "pod": "pod", "prism": "prism", "cover": "cover", "wmp12": "wmp12"}
+var Main = map[string]string{"classic": "player", "pod": "pod", "cover": "cover", "wmp12": "wmp12"}
 
 // Manager tracks the windows.
 type Manager struct {

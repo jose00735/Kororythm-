@@ -327,6 +327,8 @@ body[data-skin="neon"] .album-title { text-shadow: var(--glow); color: var(--acc
 }
 .ctx-item { all: unset; padding: 6px 10px; border-radius: 4px; cursor: pointer; }
 .ctx-item:hover, .ctx-item:focus { background: var(--row-hi); color: var(--accent); }
+.ctx { max-height: calc(100vh - 8px); overflow-y: auto; }
+.ctx-has::after { content: "▸"; float: right; margin-left: 18px; }
 .ctx-sep { height: 1px; background: var(--edge-soft); margin: 3px 4px; }
 
 /* Scrollbars that match the skin. */

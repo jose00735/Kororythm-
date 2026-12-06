@@ -25,14 +25,14 @@ var trayIcon []byte
 
 var titles = map[string]string{
 	"player": "Kororythm", "eq": "Kororythm Equalizer", "playlist": "Kororythm Playlist", "library": "Kororythm Library",
-	"pod": "Kororythm", "prism": "Kororythm", "wmp12": "Kororythm", "cover": "Kororythm", "downloads": "Kororythm Downloads", "sync": "Kororythm Sync", "dj": "Kororythm DJ", "lyrics": "Kororythm Lyrics", "help": "Kororythm Help",
+	"pod": "Kororythm", "wmp12": "Kororythm", "cover": "Kororythm", "downloads": "Kororythm Downloads", "sync": "Kororythm Sync", "dj": "Kororythm DJ", "lyrics": "Kororythm Lyrics", "help": "Kororythm Help",
 }
 
 // Each layout's own window gets a taskbar button; the side windows don't.
-var onTaskbar = map[string]bool{"player": true, "pod": true, "prism": true, "cover": true, "wmp12": true}
+var onTaskbar = map[string]bool{"player": true, "pod": true, "cover": true, "wmp12": true}
 
 // Windows drawn as objects need a see-through background.
-var transparent = map[string]bool{"pod": true, "cover": true, "prism": true, "wmp12": true}
+var transparent = map[string]bool{"pod": true, "cover": true, "wmp12": true}
 
 // host moves the Wails windows for the window manager.
 type host struct {
@@ -158,7 +158,7 @@ func main() {
 				// One taskbar button per layout, like Winamp: side windows don't show there.
 				HiddenOnTaskbar: !onTaskbar[name],
 				// The page draws its own outline; no system shadow box around shaped windows.
-				DisableFramelessWindowDecorations: transparent[name] && name != "prism" && name != "wmp12",
+				DisableFramelessWindowDecorations: transparent[name] && name != "wmp12",
 			},
 		})
 		n := name
@@ -229,7 +229,7 @@ func main() {
 	menu := application.NewMenu()
 	menu.Add("Show Kororythm").OnClick(func(*application.Context) { core.Win.ApplyAll() })
 	layouts := menu.AddSubmenu("Layout")
-	for _, l := range [][2]string{{"classic", "Classic"}, {"pod", "Pod"}, {"prism", "Prism"}, {"cover", "Cover Stage"}, {"wmp12", "Media Player 12"}} {
+	for _, l := range [][2]string{{"classic", "Classic"}, {"pod", "Pod"}, {"wmp12", "Media Player 12"}, {"cover", "Cover Stage"}} {
 		id := l[0]
 		layouts.Add(l[1]).OnClick(func(*application.Context) { _ = core.Do(app.Command{Op: "layout", Name: id}) })
 	}

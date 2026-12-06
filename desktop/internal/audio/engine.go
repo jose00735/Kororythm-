@@ -445,6 +445,9 @@ func (e *Engine) SetEq(s dsp.EqSettings) { e.eq.Update(s) }
 // Bars returns the visualizer's bar heights.
 func (e *Engine) Bars(n int) []float64 { return e.spec.Bars(n) }
 
+// Levels returns the spectrum and waveform the Battery visualization reads.
+func (e *Engine) Levels() []byte { return e.spec.Levels() }
+
 // Status reports what is playing.
 type Status struct {
 	ID         string

@@ -4,7 +4,7 @@
 import { el, fmt, iconButton, slider, contextMenu } from "./ui.js";
 import { cmd, winOp } from "./bridge.js";
 import { icon } from "./icons.js";
-import { dragBy } from "./win-prism.js";
+import { dragBy } from "./ui.js";
 
 const STEP = 0.56, FAR = 0.2, TILT = 62, VISIBLE = 4;
 
@@ -39,7 +39,7 @@ export function coverWindow(root) {
       { label: "DJ", run: () => winOp("open", { name: "dj" }) },
       { label: "Lyrics", run: () => winOp("open", { name: "lyrics" }) },
       "-",
-      ...[["classic", "Classic layout"], ["pod", "Pod layout"], ["prism", "Prism layout"], ["wmp12", "Media Player 12 layout"]].map(([id, l]) => ({ label: l, run: () => cmd("layout", { name: id }) })),
+      ...[["classic", "Classic layout"], ["pod", "Pod layout"], ["wmp12", "Media Player 12 layout"]].map(([id, l]) => ({ label: l, run: () => cmd("layout", { name: id }) })),
       "-",
       ...[["neon", "Neon"], ["hifi", "HiFi"], ["pod", "Pod"], ["chrome", "Chrome Deck"]].map(([id, l]) => ({ label: `Skin: ${l}`, run: () => cmd("skin", { name: id }) })),
     ]);
