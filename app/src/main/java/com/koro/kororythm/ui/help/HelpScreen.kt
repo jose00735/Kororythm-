@@ -54,6 +54,10 @@ object HelpNav {
 }
 
 val WHATS_NEW = listOf(
+    HelpTopic("Problem recorder", "LIBRARY ▸ ⇅ ▸ ● RECORD", listOf(
+        "Sync stops or acts strangely? Press ● RECORD, make it happen (start the sync, lock the screen…), then STOP.",
+        "Everything the sync did is in a file: it's saved to Download/Kororythm and the share sheet opens to send it. The PC has the same button in its Sync window.",
+    ), HelpGo.SYNC, "OPEN SYNC"),
     HelpTopic("Battery, from Windows Media Player 12", "STYLE ▸ Prism, then tap the screen ▸ BATTERY ▾", listOf(
         "The Prism layout now shows Battery, the visualization of Windows Media Player 12, rewritten from its own code at your phone's full resolution.",
         "All 25 presets (brightsphere, sepiaswirl, the world…) or Randomization, which changes preset every 20–40 seconds. The Prism light show is still there in the same list.",

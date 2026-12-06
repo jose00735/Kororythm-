@@ -5,6 +5,7 @@ package app
 
 import (
 	"encoding/json"
+	"github.com/jose00735/kororythm/desktop/internal/rec"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,7 +23,7 @@ import (
 )
 
 // Version is shown in the About box and the installer.
-var Version = "2.5.0"
+var Version = "2.5.1"
 
 // Windows of the Classic layout, with their default places.
 var Windows = map[string]winmgr.State{
@@ -120,6 +121,9 @@ func New(dir string, host winmgr.Host) (*App, error) {
 			if e.Kind == "received" {
 				a.ensureWatched(syncDir)
 			}
+			if e.Kind != "progress" {
+				rec.Logf("EVENT", "%s %s %s %s %s", e.Kind, e.Device, e.Dir, e.Title, e.Message)
+			}
 			a.syncMu.Lock()
 			if e.Kind != "progress" {
 				a.syncLog = append(a.syncLog, e)
@@ -134,7 +138,10 @@ func New(dir string, host winmgr.Host) (*App, error) {
 		a.Sync = s
 	}
 	a.Cable = &syncer.Cable{ADB: a.DL.ADBPath, Install: a.DL.InstallADB, Port: syncer.Port,
-		Notify: func(st syncer.CableState) { a.Hub.Send("syncState", a.syncState()) }}
+		Notify: func(st syncer.CableState) {
+			rec.Logf("CABLE", "%+v", st)
+			a.Hub.Send("syncState", a.syncState())
+		}}
 	a.Win.OnSaved(func(st map[string]winmgr.State) {
 		set.Update(func(d *settings.Data) {
 			for n, s := range st {

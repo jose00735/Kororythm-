@@ -72,6 +72,7 @@ private class KeepAwake(context: Context) : AutoCloseable {
 class SyncEngine(private val context: Context, private val store: SyncStore = SyncStore(context)) {
     private val dao = Library.dao
     private fun ui(f: (SyncUi) -> SyncUi) = SyncBus.ui.update(f)
+    private val rec = com.koro.kororythm.debug.Recorder
 
     /** The phone's songs with fingerprints (computed once per file, then kept in the library). */
     private suspend fun manifest(onCount: (Int, Int) -> Unit): Pair<List<TrackEntity>, List<ManifestTrack>> {
@@ -106,6 +107,7 @@ class SyncEngine(private val context: Context, private val store: SyncStore = Sy
     private suspend fun runAwake(pc: PairedPc, link: Link) {
         val prefs = store.prefs()
         ui { SyncUi(SyncPhase.COMPARING, pc.name, "Comparing libraries…", link = link.label) }
+        rec.log("SYNC", "sync with ${pc.name} at ${pc.host}:${pc.port} over ${link.label}; options $prefs; free ${free() shr 20} MB")
         val client = SyncClient(pc.host, pc.port, pc.fp, pc.token)
         try {
             val (tracks, manifest) = manifest { i, n -> ui { it.copy(message = "Reading your songs… $i / $n") } }
@@ -119,6 +121,7 @@ class SyncEngine(private val context: Context, private val store: SyncStore = Sy
                 SyncOptions(noUpload = !prefs.upload, only = prefs.only, budget = budget, maxBits = if (prefs.to16Bit) 16 else 0),
             )
             val total = plan.toPhone.size + plan.toPc.size
+            rec.log("SYNC", "plan: phone sent ${manifest.size} songs, ${lists.size} playlists; ${plan.toPhone.size} to the phone, ${plan.toPc.size} to the PC, ${plan.skipped} skipped, ${plan.bytes} bytes; session ${plan.session.take(6)}…")
             ui {
                 it.copy(phase = if (total > 0) SyncPhase.MOVING else SyncPhase.COMPARING, total = total, totalBytes = plan.bytes, startedAt = System.currentTimeMillis(),
                     toPhone = plan.toPhone.size, toPc = plan.toPc.size, skipped = plan.skipped,
@@ -132,6 +135,8 @@ class SyncEngine(private val context: Context, private val store: SyncStore = Sy
             kotlinx.coroutines.coroutineScope {
                 for (t in plan.toPhone) launch(kotlinx.coroutines.Dispatchers.IO) {
                     lanes.withPermit {
+                        val t0 = System.currentTimeMillis()
+                        rec.log("SYNC", "→ phone: \"${t.title}\" (${t.size} B, ${t.fp.take(8)})")
                         ui { it.copy(current = t.title) }
                         SyncBus.flights.tryEmit(Flight(true, t.title, t.artId?.let { client.art(it) }))
                         val part = File(work, t.fp + ".part")
@@ -145,6 +150,7 @@ class SyncEngine(private val context: Context, private val store: SyncStore = Sy
                             track?.let { dao.setSyncFp(it.id, t.fp); got[t.fp] = it.id }
                         }
                         part.delete()
+                        rec.log("SYNC", "✓ \"${t.title}\" saved as ${uri ?: "NOTHING (MediaStore refused)"} in ${System.currentTimeMillis() - t0} ms")
                         val d = done.incrementAndGet()
                         ui { it.copy(done = d) }
                     }
@@ -153,10 +159,13 @@ class SyncEngine(private val context: Context, private val store: SyncStore = Sy
                     val local = byFp[t.fp] ?: continue
                     launch(kotlinx.coroutines.Dispatchers.IO) {
                         lanes.withPermit {
+                            val t0 = System.currentTimeMillis()
+                            rec.log("SYNC", "→ PC: \"${t.title}\" (${t.size} B, ${t.fp.take(8)})")
                             ui { it.copy(current = t.title) }
                             SyncBus.flights.tryEmit(Flight(false, t.title, local.artPath?.let { p -> runCatching { File(p).readBytes() }.getOrNull() }))
                             val uri = android.net.Uri.parse(local.uri)
                             client.upload(plan.session, t.fp, t.size, { context.contentResolver.openInputStream(uri)!! }) { n -> ui { it.copy(bytes = it.bytes + n) } }
+                            rec.log("SYNC", "✓ \"${t.title}\" sent in ${System.currentTimeMillis() - t0} ms")
                             val d = done.incrementAndGet()
                             ui { it.copy(done = d) }
                         }
@@ -178,7 +187,9 @@ class SyncEngine(private val context: Context, private val store: SyncStore = Sy
 
             // Play counts: both sides' new plays added up.
             val plays = dao.tracksNow().mapNotNull { tr -> tr.syncFp?.let { it to PlayCount(tr.plays, tr.lastPlayed) } }.toMap()
+            rec.log("SYNC", "files done; ${plan.playlists.size} playlists from the PC applied; sending play counts")
             val merged = client.finish(plan.session, plays)
+            rec.log("SYNC", "finished")
             merged.forEach { (fp, c) -> idOf[fp]?.let { dao.setPlays(it, c.plays, c.lastPlayed) } }
 
             store.put(pc.copy(lastSync = System.currentTimeMillis()))
@@ -192,6 +203,8 @@ class SyncEngine(private val context: Context, private val store: SyncStore = Sy
                 com.koro.kororythm.genres.GenreWorker.runNow(context)
             }
         } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) rec.log("SYNC", "CANCELLED (Android or WorkManager stopped the sync): ${e.message}")
+            else rec.error("SYNC", "sync failed", e)
             ui { it.copy(phase = SyncPhase.ERROR, message = e.message ?: e.javaClass.simpleName, at = System.currentTimeMillis()) }
             throw e
         }

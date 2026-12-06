@@ -341,3 +341,9 @@ body[data-skin="neon"] .album-title { text-shadow: var(--glow); color: var(--acc
 .vol-row { gap: 3px; }
 .vol-row .volume { width: 72px; }
 .btn.text.small { width: auto; }
+
+/* Sync window: RECORD */
+.sync-rec { display: inline-flex; align-items: center; gap: 8px; margin-right: 8px; }
+.sync-rec-t { font-size: 11px; opacity: 0.8; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sync-rec-t.on { color: #ff4a3d; opacity: 1; font-weight: bold; animation: rec-blink 1s steps(2) infinite; }
+@keyframes rec-blink { 50% { opacity: 0.45; } }

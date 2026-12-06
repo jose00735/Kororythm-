@@ -30,17 +30,23 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     override suspend fun doWork(): Result {
         val store = SyncStore(applicationContext)
         val fp = inputData.getString(K_PC)
+        val rec = com.koro.kororythm.debug.Recorder
+        rec.log("WORK", "sync worker started (${if (fp == null) "auto-sync" else "asked from the Sync screen"}), attempt $runAttemptCount")
         val pcs = store.pcs()
         // Look again first: the PC may be reachable over a faster link now (USB tethering or the
         // USB cable beat Wi-Fi), or at a new address.
         val near = runCatching { SyncClient.discover() }.getOrDefault(emptyList())
+        rec.log("WORK", "PCs answering: " + near.joinToString { "${it.name} @ ${it.host} over ${it.link.label}" }.ifEmpty { "none" })
         val best = { p: PairedPc -> near.firstOrNull { it.fp == p.fp } }
         var link: Link? = null
         val pc = (if (fp != null) pcs.firstOrNull { it.fp == fp } else pcs.firstOrNull { best(it) != null })
             ?.let { p -> best(p)?.let { h -> link = h.link; p.copy(host = h.host, port = h.port) } ?: p }
             ?: return Result.success()
         if (fp == null && link == null) return Result.success() // auto-sync: the PC isn't around
+        rec.log("WORK", "syncing with ${pc.name} at ${pc.host}:${pc.port} over ${link?.label ?: "its saved address"}")
         runCatching { setForeground(foreground(pc.name, 0)) }
+            .onSuccess { rec.log("WORK", "running as a foreground service (keeps going with the screen off)") }
+            .onFailure { rec.error("WORK", "COULDN'T become a foreground service — Android may stop the sync after 10 minutes or when the screen locks", it) }
         val failed = kotlinx.coroutines.coroutineScope {
             val job = launch {
                 var last = -1
@@ -53,11 +59,13 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 SyncEngine(applicationContext, store).run(pc, link ?: Link.of(pc.host))
                 false
             } catch (e: Exception) {
+                rec.log("WORK", "sync ended with ${e.javaClass.simpleName}: ${e.message}" + if (isStopped && android.os.Build.VERSION.SDK_INT >= 31) " (worker stopped, reason $stopReason)" else if (isStopped) " (worker stopped)" else "")
                 true
             } finally {
                 job.cancel()
             }
         }
+        rec.log("WORK", if (failed) "worker ends: failed" else "worker ends: done")
         return when {
             !failed -> Result.success()
             fp == null && runAttemptCount < 2 -> Result.retry()

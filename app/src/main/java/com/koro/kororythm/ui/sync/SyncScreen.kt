@@ -122,6 +122,8 @@ fun SyncScreen(onClose: () -> Unit, onRemote: (PairedPc) -> Unit = {}) {
             SyncStage(ui, searching && ui.phase == SyncPhase.IDLE, Modifier.fillMaxWidth().height(230.dp))
             Spacer(Modifier.height(8.dp))
             Caption(ui, searching, pcs.isEmpty())
+            Spacer(Modifier.height(8.dp))
+            RecordRow()
             Spacer(Modifier.height(12.dp))
 
             Section("YOUR PCs")
@@ -496,5 +498,45 @@ private fun Dialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
             Modifier.padding(24.dp).fillMaxWidth().background(Neon.Panel, RoundedCornerShape(12.dp)).neonBorder(Neon.Cyan, 12.dp, 0.8f)
                 .clickable(remember { MutableInteractionSource() }, null) {}.padding(16.dp),
         ) { content() }
+    }
+}
+
+/**
+ * RECORD: writes everything the sync does to a file while the problem happens (see
+ * debug/Recorder); STOP saves it to Download/Kororythm and opens the share sheet.
+ */
+@Composable
+private fun RecordRow() {
+    val context = LocalContext.current
+    val st by com.koro.kororythm.debug.Recorder.state.collectAsStateWithLifecycle()
+    var saved by remember { mutableStateOf<String?>(null) }
+    var last by remember { mutableStateOf<java.io.File?>(null) }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(st.on) { while (st.on) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) } }
+    val scope = rememberCoroutineScope()
+    Row(Modifier.fillMaxWidth().neonBorder(if (st.on) Color(0xFFFF4A3D) else Neon.Dim, 8.dp, 0.5f).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            if (st.on) {
+                val s = ((now - st.since) / 1000).coerceAtLeast(0)
+                NeonText("● RECORDING ${s / 60}:${(s % 60).toString().padStart(2, '0')}", size = 12.sp, weight = FontWeight.Bold, color = Color(0xFFFF4A3D), glow = null)
+                NeonText("Make the problem happen (sync, lock the screen…), then STOP.", size = 10.sp, color = Neon.Dim, glow = null, maxLines = 2)
+            } else {
+                NeonText("PROBLEM RECORDER", size = 12.sp, weight = FontWeight.Bold)
+                NeonText(saved?.let { "Saved to $it" } ?: "Something goes wrong? RECORD, make it happen, STOP and send the file.", size = 10.sp, color = Neon.Dim, glow = null, maxLines = 2)
+            }
+        }
+        if (st.on) {
+            NeonButton("STOP", {
+                scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val f = com.koro.kororythm.debug.Recorder.stop() ?: return@launch
+                    last = f
+                    saved = com.koro.kororythm.debug.Recorder.saveToDownloads(context, f)
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { com.koro.kororythm.debug.Recorder.share(context, f) }
+                }
+            }, accent = Color(0xFFFF4A3D), active = true)
+        } else {
+            last?.let { f -> NeonButton("SEND", { com.koro.kororythm.debug.Recorder.share(context, f) }); Spacer(Modifier.width(6.dp)) }
+            NeonButton("● RECORD", { saved = null; com.koro.kororythm.debug.Recorder.start(context) }, accent = Neon.Orange)
+        }
     }
 }

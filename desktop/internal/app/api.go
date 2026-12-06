@@ -180,6 +180,7 @@ func (a *App) Handler(ui fs.FS) http.Handler {
 	a.djRoutes(mux)
 	a.lyricsRoutes(mux)
 	a.wmpRoutes(mux)
+	a.recordRoutes(mux)
 	mux.HandleFunc("GET /api/sync", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.syncState()) })
 	mux.HandleFunc("POST /api/sync/{op}", func(w http.ResponseWriter, r *http.Request) {
 		if a.Sync == nil {

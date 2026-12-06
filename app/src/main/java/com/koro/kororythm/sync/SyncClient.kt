@@ -1,5 +1,6 @@
 package com.koro.kororythm.sync
 
+import com.koro.kororythm.debug.Recorder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -55,11 +56,17 @@ class SyncClient(val host: String, val port: Int, private val pin: String?, priv
         c.connectTimeout = connectTimeoutMs
         c.readTimeout = 60_000
         token?.let { c.setRequestProperty("Authorization", "Bearer $it") }
+        Recorder.log("HTTP", "$method $path → $h:$port")
         return c
     }
 
     private fun check(c: HttpURLConnection): HttpURLConnection {
-        val code = c.responseCode
+        val t0 = System.currentTimeMillis()
+        val code = try { c.responseCode } catch (e: IOException) {
+            Recorder.error("HTTP", "${c.requestMethod} ${c.url.path}: no answer after ${System.currentTimeMillis() - t0} ms", e); throw e
+        }
+        Recorder.log("HTTP", "${c.requestMethod} ${c.url.path} answered $code in ${System.currentTimeMillis() - t0} ms" +
+            (c.getHeaderField("Content-Length")?.let { ", $it bytes" } ?: ""))
         if (code !in 200..299) {
             val msg = runCatching { JSONObject(c.errorStream.bufferedReader().readText()).optString("error") }.getOrNull()
             throw SyncException(msg?.takeIf { it.isNotBlank() } ?: "PC answered $code", code)
@@ -148,7 +155,13 @@ class SyncClient(val host: String, val port: Int, private val pin: String?, priv
         if (have > 0) c.setRequestProperty("Range", "bytes=$have-")
         check(c)
         val append = have > 0 && c.responseCode == 206
-        java.io.FileOutputStream(dest, append).buffered(256 * 1024).use { out -> copy(c.inputStream, out, progress) }
+        val flow = Recorder.open("download ${fp.take(8)} (had ${have} B)", c.contentLengthLong)
+        try {
+            java.io.FileOutputStream(dest, append).buffered(256 * 1024).use { out -> copy(c.inputStream, out) { n -> flow?.add(n); progress(n) } }
+            flow?.close("ok")
+        } catch (e: Exception) {
+            flow?.close("FAILED: ${e.javaClass.simpleName}: ${e.message}"); throw e
+        }
     }
 
     /** Uploads a song, resuming where the PC's copy stopped. */
@@ -160,12 +173,18 @@ class SyncClient(val host: String, val port: Int, private val pin: String?, priv
         c.setFixedLengthStreamingMode(size - offset)
         c.setRequestProperty("Content-Type", "application/octet-stream")
         c.readTimeout = 120_000
-        source().buffered(256 * 1024).use { ins ->
-            var skip = offset
-            while (skip > 0) { val n = ins.skip(skip); if (n <= 0) throw SyncException("Couldn't resume the upload"); skip -= n }
-            c.outputStream.use { out -> copy(ins, out, progress) }
+        val flow = Recorder.open("upload ${fp.take(8)} from $offset", size - offset)
+        try {
+            source().buffered(256 * 1024).use { ins ->
+                var skip = offset
+                while (skip > 0) { val n = ins.skip(skip); if (n <= 0) throw SyncException("Couldn't resume the upload"); skip -= n }
+                c.outputStream.use { out -> copy(ins, out) { n -> flow?.add(n); progress(n) } }
+            }
+            check(c)
+            flow?.close("ok")
+        } catch (e: Exception) {
+            flow?.close("FAILED: ${e.javaClass.simpleName}: ${e.message}"); throw e
         }
-        check(c)
     }
 
     suspend fun finish(session: String, plays: Map<String, PlayCount>): Map<String, PlayCount> = withContext(Dispatchers.IO) {

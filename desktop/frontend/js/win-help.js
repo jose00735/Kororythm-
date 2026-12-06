@@ -24,6 +24,7 @@ const TOPICS = [
 const WHATS_NEW = {
   version: "2.5",
   items: [
+    ["Problem recorder (2.5.1)", "Sync window ▸ RECORD: make the problem happen, then STOP. Everything the sync did (each request, how fast its bytes moved, which transfer stalled) goes to a file in Documents\\Kororythm Logs, and Explorer opens on it, ready to send. The phone has the same button on its Sync screen.", "OPEN SYNC", open("sync")],
     ["Battery comes back (2.5.0)", "Now Playing in the Media Player 12 layout shows Battery, Windows Media Player 12's own visualization, rewritten from wmp.dll at your screen's full resolution: all 25 presets (brightsphere, sepiaswirl, the world…) plus Randomization, with their palettes, shifts and blur. Right-click Now Playing ▸ Visualizations ▸ Battery. The old Prism layout and light show are gone.", "TRY IT", layout("wmp12")],
     ["Sharper Media Player 12 (2.4.2)", "On scaled screens (125 %, 150 %…) every picture is now made at exactly your screen's pixel size from SkinLab's 4x copies, and sits on whole pixels, so nothing is blurred by the browser. The seek bar's blue line now starts where the song does.", null, null],
     ["Real Windows 7 glass (2.4.1)", "The Media Player 12 window is see-through and blurred like Aero: Windows blurs what's behind it, tinted with your own Windows 7 glass colour and streaks. With SkinLab 0.1.8 it also uses Windows 7's real minimise / maximise / close buttons and their glow.", "TRY IT", layout("wmp12")],

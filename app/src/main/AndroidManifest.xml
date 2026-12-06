@@ -64,6 +64,16 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
+        <!-- Shares problem recordings (Sync ▸ RECORD) -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/recordings" />
+        </provider>
         <!-- Home-screen widget: mini Winamp bar -->
         <receiver
             android:name=".widget.KoroWidgetReceiver"

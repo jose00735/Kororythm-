@@ -14,6 +14,7 @@ class KororythmApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.koro.kororythm.debug.Recorder.init(this)
         EqStore.init(this)
         SkinState.init(this)
         com.koro.kororythm.ui.player.LayoutState.init(this)

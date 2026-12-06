@@ -36,6 +36,24 @@ export function syncWindow(root) {
   const cableBox = el("div", { class: "sync-cable" });
   const logBox = el("div", { class: "sync-log lcd", "aria-live": "polite" });
 
+  // RECORD: writes everything the sync does to a file (Documents\Kororythm Logs)
+  // while the problem happens; STOP shows the file in Explorer, ready to send.
+  let recSt = { on: false };
+  const recNote = el("span", { class: "sync-rec-t" });
+  const recBox = el("span", { class: "sync-rec" });
+  function renderRec() {
+    const secs = recSt.on ? Math.floor((Date.now() - recSt.since) / 1000) : 0;
+    recNote.textContent = recSt.on ? `● REC ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`
+      : recSt.path ? `Saved ${recSt.path.split(/[\\/]/).pop()}` : "";
+    recNote.classList.toggle("on", !!recSt.on);
+    recBox.replaceChildren(recNote, recSt.on
+      ? textButton("STOP", "Stop recording and show the file", () => api("rec", { on: false }).then((r) => { recSt = r; renderRec(); }), "accent")
+      : textButton("RECORD", "Record what the sync does, to send when something goes wrong", () => api("rec", { on: true }).then((r) => { recSt = r; renderRec(); })));
+  }
+  api("rec").then((r) => { recSt = r; renderRec(); }).catch(() => {});
+  on("rec", (r) => { recSt = r; renderRec(); });
+  setInterval(() => { if (recSt.on) renderRec(); }, 1000);
+
   root.append(titleBar("SYNC"),
     el("div", { class: "body sync-body" },
       el("div", { class: "lcd sync-screen" }, canvas, el("div", { class: "sync-caption" }, headline, sub, stats)),
@@ -44,7 +62,7 @@ export function syncWindow(root) {
       el("div", { class: "sync-cols" },
         el("div", { class: "sync-col" }, el("div", { class: "sync-label" }, "PAIRED PHONES"), devBox),
         el("div", { class: "sync-col" }, el("div", { class: "sync-label" }, "ACTIVITY"), logBox)),
-      el("div", { class: "dl-foot" }, el("span", { class: "sync-key" }), el("span", { class: "spacer" }), resizeGrip())));
+      el("div", { class: "dl-foot" }, el("span", { class: "sync-key" }), el("span", { class: "spacer" }), recBox, resizeGrip())));
 
   function setPhase(p) { if (p !== phase) { phase = p; phaseAt = performance.now(); } }
 

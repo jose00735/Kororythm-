@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jose00735/kororythm/desktop/internal/rec"
 	"io"
 	"log"
 	"math/big"
@@ -138,6 +139,7 @@ func (s *Server) Start() error {
 	}
 	s.ln = tls.NewListener(ln, &tls.Config{Certificates: []tls.Certificate{s.cert}, MinVersion: tls.VersionTLS12})
 	s.http = &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 15 * time.Second}
+	rec.AddHeartbeat(s.recState)
 	go s.http.Serve(s.ln)
 	if pc, err := net.ListenPacket("udp4", fmt.Sprintf(":%d", DiscoveryPort)); err == nil {
 		s.udp = pc
@@ -245,7 +247,7 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("Content-Type", mime)
 		w.Write(b)
 	}))
-	return mux
+	return recorded(mux)
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -254,6 +256,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 }
 
 func fail(w http.ResponseWriter, code int, msg string) {
+	rec.Logf("FAIL", "answered %d: %s", code, msg)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	json.NewEncoder(w).Encode(map[string]string{"error": msg})
@@ -383,6 +386,8 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request, d *Device) {
 		ss.total += t.Size
 	}
 	ss.files = len(plan.ToPhone) + len(plan.ToPC)
+	rec.Logf("SYNC", "plan for %s via %s: phone sent %d songs and %d playlists (options %+v); PC has %d songs; %d to the phone, %d to the PC, %d skipped, %d bytes in all",
+		d.Name, ss.link, len(req.Tracks), len(req.Playlists), req.Options, len(pc), len(plan.ToPhone), len(plan.ToPC), plan.Skipped, ss.total)
 	// The phone's newer playlists are applied at finish, once its songs are in.
 	s.mu.Lock()
 	s.sess[plan.Session] = ss
@@ -463,7 +468,10 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request, d *Device) {
 		return
 	}
 	if t.Convert {
-		if conv, err := s.convert(path, fp); err == nil {
+		t0 := time.Now()
+		conv, err := s.convert(path, fp)
+		rec.Logf("SYNC", "16-bit copy of %q: %v after %s", t.Title, err, time.Since(t0).Round(time.Millisecond))
+		if err == nil {
 			path = conv
 		}
 	}
