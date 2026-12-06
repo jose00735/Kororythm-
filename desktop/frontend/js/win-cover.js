@@ -39,7 +39,7 @@ export function coverWindow(root) {
       { label: "DJ", run: () => winOp("open", { name: "dj" }) },
       { label: "Lyrics", run: () => winOp("open", { name: "lyrics" }) },
       "-",
-      ...[["classic", "Classic layout"], ["pod", "Pod layout"], ["prism", "Prism layout"]].map(([id, l]) => ({ label: l, run: () => cmd("layout", { name: id }) })),
+      ...[["classic", "Classic layout"], ["pod", "Pod layout"], ["prism", "Prism layout"], ["wmp12", "Media Player 12 layout"]].map(([id, l]) => ({ label: l, run: () => cmd("layout", { name: id }) })),
       "-",
       ...[["neon", "Neon"], ["hifi", "HiFi"], ["pod", "Pod"], ["chrome", "Chrome Deck"]].map(([id, l]) => ({ label: `Skin: ${l}`, run: () => cmd("skin", { name: id }) })),
     ]);

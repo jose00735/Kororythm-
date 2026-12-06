@@ -36,6 +36,9 @@ type Data struct {
 	ResumeMs    int64           `json:"resumeMs,omitempty"`
 	DJ          *dj.Settings    `json:"dj,omitempty"`
 	SeenVersion string          `json:"seenVersion,omitempty"`
+	// WmpPack is the Kororythm SkinLab folder the Media Player 12 layout reads its
+	// images from, when it isn't the usual Documents\Kororythm SkinLab.
+	WmpPack string `json:"wmpPack,omitempty"`
 }
 
 // Store loads and saves Data.

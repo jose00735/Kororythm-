@@ -5,7 +5,7 @@ import { api, cmd, winOp } from "./bridge.js";
 import { el, fmt } from "./ui.js";
 import { icon } from "./icons.js";
 
-const LAYOUTS = [["classic", "Classic"], ["pod", "Pod"], ["prism", "Prism"], ["cover", "Cover Stage"]];
+const LAYOUTS = [["classic", "Classic"], ["pod", "Pod"], ["prism", "Prism"], ["cover", "Cover Stage"], ["wmp12", "Media Player 12"]];
 const SKINS = [["neon", "Neon"], ["hifi", "HiFi"], ["pod", "Pod"], ["chrome", "Chrome Deck"]];
 
 export function podMenu(screen, { onNowPlaying, getState }) {

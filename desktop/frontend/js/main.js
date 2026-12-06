@@ -5,6 +5,7 @@ import { playlistWindow } from "./win-playlist.js";
 import { libraryWindow } from "./win-library.js";
 import { podWindow } from "./win-pod.js";
 import { prismWindow } from "./win-prism.js";
+import { wmp12Window } from "./win-wmp12.js";
 import { coverWindow } from "./win-cover.js";
 import { downloadsWindow } from "./win-downloads.js";
 import { syncWindow } from "./win-sync.js";
@@ -15,7 +16,7 @@ import { cmd, winOp } from "./bridge.js";
 
 const builders = {
   player: playerWindow, eq: eqWindow, playlist: playlistWindow, library: libraryWindow,
-  pod: podWindow, prism: prismWindow, cover: coverWindow, downloads: downloadsWindow, sync: syncWindow, dj: djWindow, lyrics: lyricsWindow, help: helpWindow,
+  pod: podWindow, prism: prismWindow, wmp12: wmp12Window, cover: coverWindow, downloads: downloadsWindow, sync: syncWindow, dj: djWindow, lyrics: lyricsWindow, help: helpWindow,
 };
 const root = document.getElementById("win");
 root.classList.add(`w-${WIN}`);
@@ -40,7 +41,7 @@ api("win").then((w) => { root.classList.toggle("shaded", !!w[WIN]?.shaded); view
 connect();
 
 // Shortcuts that work in every window.
-const LAYOUT_KEYS = { "1": "classic", "2": "pod", "3": "prism", "4": "cover" };
+const LAYOUT_KEYS = { "1": "classic", "2": "pod", "3": "prism", "4": "cover", "5": "wmp12" };
 addEventListener("keydown", (e) => {
   if (e.key === "F1") { e.preventDefault(); winOp("open", { name: "help" }); return; }
   if (!e.ctrlKey || e.target.closest?.("input")) return;

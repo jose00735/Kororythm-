@@ -8,6 +8,7 @@ const SECTIONS = [
 const LAYOUTS = [
   ["classic", "Classic", "Winamp-style floating windows"], ["pod", "Pod", "An iPod with a click wheel"],
   ["prism", "Prism", "Media player with a light show"], ["cover", "Cover Stage", "A phone with cover flow"],
+  ["wmp12", "Media Player 12", "Windows Media Player 12, with its own images (from SkinLab)"],
 ];
 const SKINS = [
   ["neon", "Neon", "Dark glass and cyan glow", ["#04060b", "#00e5ff", "#ff6a00"]],

@@ -32,7 +32,7 @@ export function prismWindow(root) {
       { label: "Now Playing", run: () => go("now") },
       { label: "Library", run: () => go("albums") },
       "-",
-      ...[["classic", "Classic layout"], ["pod", "Pod layout"], ["cover", "Cover Stage layout"]].map(([id, l]) => ({ label: l, run: () => cmd("layout", { name: id }) })),
+      ...[["classic", "Classic layout"], ["pod", "Pod layout"], ["cover", "Cover Stage layout"], ["wmp12", "Media Player 12 layout"]].map(([id, l]) => ({ label: l, run: () => cmd("layout", { name: id }) })),
       "-",
       ...[["neon", "Neon"], ["hifi", "HiFi"], ["pod", "Pod"], ["chrome", "Chrome Deck"]].map(([id, l]) => ({ label: `Skin: ${l}${st?.skin === id ? "  (current)" : ""}`, run: () => cmd("skin", { name: id }) })),
     ],
@@ -58,7 +58,7 @@ export function prismWindow(root) {
     ],
     Help: () => [
       { label: "Kororythm Help & what's new  (F1)", run: () => winOp("open", { name: "help" }) },
-      { label: "Keyboard: Space play/pause · Ctrl+L library · Ctrl+Y sync · Ctrl+1–4 layouts", run: () => {} },
+      { label: "Keyboard: Space play/pause · Ctrl+L library · Ctrl+Y sync · Ctrl+1–5 layouts", run: () => {} },
       { label: "About Kororythm", run: async () => { const a = await api("about"); ask(`Kororythm for Windows ${a.version}\nFLAC and MP3 player · GPL-3.0`, { ok: "OK" }); } },
     ],
   };

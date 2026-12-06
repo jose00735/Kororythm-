@@ -22,7 +22,7 @@ import (
 )
 
 // Version is shown in the About box and the installer.
-var Version = "2.3.2"
+var Version = "2.4.0"
 
 // Windows of the Classic layout, with their default places.
 var Windows = map[string]winmgr.State{
@@ -33,6 +33,7 @@ var Windows = map[string]winmgr.State{
 	"pod":       {Rect: winmgr.Rect{X: 160, Y: 80, W: 340, H: 580}},
 	"prism":     {Rect: winmgr.Rect{X: 120, Y: 70, W: 1000, H: 660}},
 	"cover":     {Rect: winmgr.Rect{X: 180, Y: 40, W: 400, H: 800}},
+	"wmp12":     {Rect: winmgr.Rect{X: 110, Y: 60, W: 1060, H: 720}},
 	"downloads": {Rect: winmgr.Rect{X: 640, Y: 120, W: 600, H: 560}},
 	"sync":      {Rect: winmgr.Rect{X: 660, Y: 140, W: 560, H: 620}},
 	"dj":        {Rect: winmgr.Rect{X: 600, Y: 90, W: 470, H: 640}},

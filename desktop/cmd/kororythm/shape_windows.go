@@ -24,6 +24,7 @@ var shapes = map[string]shape{
 	"pod":   {6, 6, 6, 6, 34},
 	"cover": {12, 8, 12, 8, 48},
 	"prism": {0, 0, 0, 0, 8},
+	"wmp12": {0, 0, 0, 0, 7},
 }
 
 // applyShape cuts the window to its outline, so clicks in the transparent

@@ -1,0 +1,523 @@
+// Media Player 12 layout: Windows Media Player 12's library window rebuilt with
+// the player's own images, which Kororythm SkinLab took from the user's Windows 7
+// (Kororythm ships none of them). The images are asked for by the player's own
+// resource names, the way its skin did: 4153 is the transport group, 4157 the
+// colour map that says which pixel belongs to which button, and so on.
+import { el, fmt, contextMenu, ask } from "./ui.js";
+import { cmd, winOp, api } from "./bridge.js";
+import { icon, parrot } from "./icons.js";
+import { createBrowser } from "./win-library.js";
+import { prismEngine, energy } from "./prism.js";
+import { dragBy } from "./win-prism.js";
+
+// Sharper upscaled copies (SkinLab's Real-ESRGAN pass) on high-DPI screens.
+const SCALE = devicePixelRatio > 2.2 ? 4 : devicePixelRatio > 1.05 ? 2 : 1;
+const img = (n, s = SCALE) => `/api/wmp12/img/${n}${s > 1 ? `?s=${s}` : ""}`;
+const url = (n, s) => `url("${img(n, s)}")`;
+
+const cache = new Map();
+function load(n, s = SCALE) {
+  const k = `${n}@${s}`;
+  if (!cache.has(k)) cache.set(k, new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = img(n, s); }));
+  return cache.get(k);
+}
+
+/** One frame of a horizontal sprite strip (the player keeps button states side by side), as a data URL. */
+async function frame(n, count, index) {
+  const i = await load(n);
+  const w = i.naturalWidth / count, c = document.createElement("canvas");
+  c.width = w; c.height = i.naturalHeight;
+  c.getContext("2d").drawImage(i, -w * index, 0);
+  return c.toDataURL();
+}
+
+/**
+ * A button group the way the player drew one: one picture per state for the whole
+ * group, a colour map saying which button each pixel belongs to, and a glyph on
+ * each button. Hovering lights only that button's pixels.
+ */
+function buttonGroup({ w, h, normal, hover, down, map, buttons, cls = "" }) {
+  const box = el("div", { class: `wm-group ${cls}`, style: `width:${w}px;height:${h}px;background-image:${url(normal)}` });
+  const parts = {};
+  let over = null, pressed = null;
+  const colourAt = { data: null, w: 0, h: 0 };
+  load(map, 1).then((m) => {
+    const c = document.createElement("canvas");
+    c.width = m.naturalWidth; c.height = m.naturalHeight;
+    const g = c.getContext("2d", { willReadFrequently: true });
+    g.drawImage(m, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height);
+    Object.assign(colourAt, { data: d.data, w: c.width, h: c.height });
+    for (const [key, b] of Object.entries(buttons)) {
+      const [r, gg, bb] = [1, 3, 5].map((o) => parseInt(key.slice(o, o + 2), 16));
+      // Mask of this button's pixels, and its bounds (to centre the glyph).
+      const mask = g.createImageData(c.width, c.height);
+      let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+      for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+        const p = (y * c.width + x) * 4;
+        if (Math.abs(d.data[p] - r) < 40 && Math.abs(d.data[p + 1] - gg) < 40 && Math.abs(d.data[p + 2] - bb) < 40) {
+          mask.data[p + 3] = 255;
+          x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+        }
+      }
+      if (x1 < 0) continue;
+      const mc = document.createElement("canvas");
+      mc.width = c.width; mc.height = c.height;
+      mc.getContext("2d").putImageData(mask, 0, 0);
+      const m = `url("${mc.toDataURL()}")`;
+      const layer = (pic, kind) => el("div", { class: `wm-layer ${kind}`, style: `background-image:${url(pic)};-webkit-mask-image:${m};mask-image:${m}` });
+      const part = { ...b, hov: layer(hover, "hov"), dn: layer(down, "dn"), glyph: el("div", { class: "wm-glyph" }), glyphName: null };
+      const sx = w / c.width, sy = h / c.height;
+      part.cx = ((x0 + x1 + 1) / 2) * sx; part.cy = ((y0 + y1 + 1) / 2) * sy;
+      parts[key] = part;
+      box.append(part.hov, part.dn, part.glyph);
+      if (b.glyph) setGlyph(key, b.glyph);
+    }
+  }).catch(() => {});
+  function keyAt(e) {
+    if (!colourAt.data) return null;
+    const r = box.getBoundingClientRect();
+    const x = Math.floor(((e.clientX - r.left) / r.width) * colourAt.w), y = Math.floor(((e.clientY - r.top) / r.height) * colourAt.h);
+    if (x < 0 || y < 0 || x >= colourAt.w || y >= colourAt.h) return null;
+    const p = (y * colourAt.w + x) * 4, d = colourAt.data;
+    for (const k of Object.keys(parts)) {
+      const [r2, g2, b2] = [1, 3, 5].map((o) => parseInt(k.slice(o, o + 2), 16));
+      if (Math.abs(d[p] - r2) < 40 && Math.abs(d[p + 1] - g2) < 40 && Math.abs(d[p + 2] - b2) < 40) return k;
+    }
+    return null;
+  }
+  const paint = () => {
+    for (const [k, p] of Object.entries(parts)) {
+      p.hov.classList.toggle("on", over === k && pressed !== k);
+      p.dn.classList.toggle("on", pressed === k);
+    }
+    box.style.cursor = over ? "default" : "";
+    box.title = over ? parts[over].title || "" : "";
+    buttonsOver(over && parts[over]);
+  };
+  let buttonsOver = () => {};
+  box.addEventListener("pointermove", (e) => { const k = keyAt(e); if (k !== over) { over = k; paint(); } });
+  box.addEventListener("pointerleave", () => { over = null; pressed = null; paint(); });
+  box.addEventListener("pointerdown", (e) => { if (e.button === 0) { pressed = keyAt(e); paint(); } });
+  box.addEventListener("pointerup", (e) => {
+    const k = keyAt(e);
+    if (k && k === pressed) parts[k].onclick?.(e);
+    pressed = null; paint();
+  });
+  function setGlyph(key, name) {
+    const p = parts[key];
+    if (!p) { buttons[key].glyph = name; return; }
+    if (p.glyphName === name) return;
+    p.glyphName = name;
+    load(name, 1).then((i) => {
+      p.glyph.style.cssText = `width:${i.naturalWidth}px;height:${i.naturalHeight}px;left:${p.cx - i.naturalWidth / 2}px;top:${p.cy - i.naturalHeight / 2}px;background-image:${url(name)}`;
+    }).catch(() => {});
+  }
+  return { el: box, setGlyph, onOver: (f) => { buttonsOver = f; }, part: (k) => parts[k] };
+}
+
+/** The player's slider: a track picture, a fill, and a thumb with hover/pressed pictures. */
+function wmSlider({ cls, track, fill, thumbs, thumbW, height, onInput, onChange, title, hideThumb = false }) {
+  const t = el("div", { class: "wm-track", style: `background-image:${url(track)}` });
+  const f = fill ? el("div", { class: "wm-fill", style: `background-image:${url(fill)}` }) : null;
+  const th = el("div", { class: "wm-thumb", style: `width:${thumbW}px;height:${height}px;background-image:${url(thumbs[0])}` });
+  const box = el("div", { class: `wm-slider ${cls} ${hideThumb ? "hide-thumb" : ""}`, title, role: "slider", tabindex: "0", "aria-label": title, style: `height:${height}px` }, t, f, th);
+  let v = 0, drag = false;
+  const set = (x) => {
+    v = Math.max(0, Math.min(1, x));
+    const W = box.clientWidth - thumbW;
+    th.style.left = `${v * W}px`;
+    if (f) f.style.width = `${v * W + thumbW / 2}px`;
+    box.setAttribute("aria-valuenow", String(Math.round(v * 100)));
+  };
+  const at = (e) => { const r = box.getBoundingClientRect(); return (e.clientX - r.left - thumbW / 2) / (r.width - thumbW); };
+  box.addEventListener("pointerenter", () => { if (!drag) th.style.backgroundImage = url(thumbs[1]); });
+  box.addEventListener("pointerleave", () => { if (!drag) th.style.backgroundImage = url(thumbs[0]); });
+  box.addEventListener("pointerdown", (e) => {
+    drag = true; box.classList.add("dragging"); box.setPointerCapture(e.pointerId);
+    th.style.backgroundImage = url(thumbs[2] || thumbs[1]);
+    set(at(e)); onInput?.(v);
+  });
+  box.addEventListener("pointermove", (e) => { if (drag) { set(at(e)); onInput?.(v); } });
+  box.addEventListener("pointerup", () => { if (!drag) return; drag = false; box.classList.remove("dragging"); th.style.backgroundImage = url(thumbs[1]); onChange?.(v); });
+  box.addEventListener("keydown", (e) => {
+    const d = e.key === "ArrowRight" ? 0.02 : e.key === "ArrowLeft" ? -0.02 : 0;
+    if (d) { e.preventDefault(); set(v + d); onInput?.(v); onChange?.(v); }
+  });
+  new ResizeObserver(() => set(v)).observe(box);
+  return { el: box, set: (x) => { if (!drag) set(x); }, dragging: () => drag };
+}
+
+/** A push/toolbar button whose look is one frame of the player's sprite, stretched by its edges. */
+function spriteButton(sprite, count, label, onclick, { cls = "", hoverFrame = 1, downFrame = 2, edge = 4, title } = {}) {
+  const b = el("button", { class: `wm-sbtn ${cls}`, title: title || label, onclick }, label);
+  Promise.all([frame(sprite, count, hoverFrame), frame(sprite, count, downFrame)]).then(([h, d]) => {
+    b.style.setProperty("--hov", `url("${h}")`);
+    b.style.setProperty("--dn", `url("${d}")`);
+    b.style.setProperty("--edge", `${edge * (SCALE > 1 ? SCALE : 1)}`);
+    b.style.setProperty("--edgepx", `${edge}px`);
+  }).catch(() => {});
+  return b;
+}
+
+const NAV = [
+  ["now", "Now Playing", "29718"],
+  ["-", "Library", "29737"],
+  ["playlists", "Playlists", "29732"],
+  ["-", "Music", "29711"],
+  ["artists", "Artist", "29714"],
+  ["albums", "Album", "29710"],
+  ["songs", "Songs", "29720"],
+  ["genres", "Genre", "29717"],
+  ["decades", "Year", "29730"],
+  ["-", "Kororythm", "29774"],
+  ["settings", "Settings", "29712"],
+];
+
+export function wmp12Window(root) {
+  let st = null;
+  let tick = { positionMs: 0, durationMs: 0, playing: false, at: Date.now() };
+  let bars = new Array(64).fill(0);
+  let view = "lib"; // or "now"
+  let tab = "play";
+  let packFound = false;
+  let vizMode = "prism";
+  const history = [];
+
+  // ---- caption (glass) ----
+  const caption = el("div", { class: "wm-caption" },
+    el("span", { class: "wm-app", html: parrot, title: "Kororythm" }),
+    el("span", { class: "spacer" }),
+    el("div", { class: "wm-capbtns" },
+      el("button", { class: "wm-cap min", title: "Minimise", "aria-label": "Minimise", onclick: () => winOp("minimize") }, el("i")),
+      el("button", { class: "wm-cap max", title: "Maximise", "aria-label": "Maximise", onclick: () => toggleMax() }, el("i")),
+      el("button", { class: "wm-cap close", title: "Close", "aria-label": "Quit Kororythm", onclick: () => winOp("quit") }, el("i"))));
+  dragBy(caption);
+  let restore = null;
+  function toggleMax() {
+    if (restore) {
+      winOp("resize", { w: restore.w, h: restore.h });
+      move(restore.x - screenX, restore.y - screenY);
+      restore = null;
+    } else {
+      restore = { x: screenX, y: screenY, w: innerWidth, h: innerHeight };
+      move(screen.availLeft - screenX, screen.availTop - screenY);
+      winOp("resize", { w: screen.availWidth, h: screen.availHeight });
+    }
+  }
+  const move = (dx, dy) => { winOp("dragStart"); winOp("dragMove", { dx, dy }); winOp("dragEnd"); };
+
+  // ---- address row (glass): back/forward, breadcrumb, Play/Sync/Lyrics tabs ----
+  const back = el("button", { class: "wm-nav back", title: "Back", "aria-label": "Back", onclick: () => goBack() });
+  const fwd = el("button", { class: "wm-nav fwd", title: "Forward", "aria-label": "Forward", onclick: () => goFwd() });
+  const crumbBar = el("div", { class: "wm-crumbs" });
+  const tabs = el("div", { class: "wm-tabs", role: "tablist" });
+  const TABS = [["play", "Play"], ["sync", "Sync"], ["lyrics", "Lyrics"]];
+  function renderTabs() {
+    tabs.replaceChildren(...TABS.map(([id, label]) => el("button", {
+      class: `wm-tab ${tab === id && !paneHidden ? "on" : ""}`, role: "tab", "aria-selected": String(tab === id),
+      onclick: () => {
+        if (id === "play") { paneHidden = tab === "play" ? !paneHidden : false; tab = "play"; listPane.hidden = paneHidden; renderTabs(); return; }
+        winOp("toggle", { name: id });
+      },
+    }, label)));
+  }
+  let paneHidden = false;
+  const address = el("div", { class: "wm-address" }, el("div", { class: "wm-backfwd" }, back, fwd), crumbBar, tabs);
+  dragBy(address);
+
+  // ---- command bar ----
+  let searchT = 0;
+  const search = el("input", {
+    class: "wm-search", type: "search", placeholder: "Search", "aria-label": "Search the library",
+    oninput: (e) => { clearTimeout(searchT); searchT = setTimeout(() => { if (e.target.value.trim()) { go("songs", true); browser.search(e.target.value.trim()); } }, 200); },
+  });
+  const searchBtn = el("button", { class: "wm-search-btn", title: "Search", "aria-label": "Search", onclick: () => search.focus() });
+  frame("WW_SEARCH_PNG", 3, 0).then((f) => searchBtn.style.backgroundImage = `url("${f}")`).catch(() => {});
+  const menus = {
+    organize: () => [
+      { label: "Manage libraries: add a music folder…", run: () => api("lib/folders", { pick: true }).catch(() => go("settings")) },
+      { label: "Rescan music folders", run: () => api("lib/scan", {}) },
+      "-",
+      { label: "Layout: Classic", run: () => cmd("layout", { name: "classic" }) },
+      { label: "Layout: Pod", run: () => cmd("layout", { name: "pod" }) },
+      { label: "Layout: Prism", run: () => cmd("layout", { name: "prism" }) },
+      { label: "Layout: Cover Stage", run: () => cmd("layout", { name: "cover" }) },
+      "-",
+      { label: "Where are the Media Player images?…", run: () => showPackInfo(true) },
+      { label: "Options…", run: () => go("settings") },
+    ],
+    stream: () => [
+      { label: "Pair a phone / Sync…  (Ctrl+Y)", run: () => winOp("open", { name: "sync" }) },
+      { label: "Use the phone as a remote control…", run: () => winOp("open", { name: "sync" }) },
+      { label: "Downloads…  (Ctrl+D)", run: () => winOp("open", { name: "downloads" }) },
+    ],
+    create: () => [
+      { label: "Create playlist from the Now Playing list…", run: saveList },
+    ],
+    tools: () => [
+      { label: "DJ…  (Ctrl+J)", run: () => winOp("open", { name: "dj" }) },
+      { label: "Lyrics…  (Ctrl+K)", run: () => winOp("open", { name: "lyrics" }) },
+      { label: "Help & what's new  (F1)", run: () => winOp("open", { name: "help" }) },
+      { label: "About Kororythm", run: async () => { const a = await api("about"); ask(`Kororythm for Windows ${a.version}\nFLAC and MP3 player · GPL-3.0\n\nThe Media Player 12 look uses images from your own Windows 7, taken with Kororythm SkinLab.`, { ok: "OK" }); } },
+    ],
+  };
+  const menuBtn = (label, key) => {
+    const b = spriteButton("WMP_TOOLBARBUTTON_PNG", 3, el("span", {}, label, el("span", { class: "wm-dd" })), (e) => {
+      const r = e.currentTarget.getBoundingClientRect();
+      contextMenu(r.left, r.bottom + 1, menus[key]());
+    }, { cls: "wm-tb", edge: 3, title: label });
+    return b;
+  };
+  const commandBar = el("div", { class: "wm-command" },
+    menuBtn("Organize", "organize"), menuBtn("Stream", "stream"), menuBtn("Create playlist", "create"), menuBtn("Tools", "tools"),
+    el("span", { class: "spacer" }),
+    el("label", { class: "wm-searchbox" }, search, searchBtn),
+    spriteButton("WMP_TOOLBARBUTTON_PNG", 3, el("span", { class: "wm-help" }, "?"), () => winOp("open", { name: "help" }), { cls: "wm-tb", edge: 3, title: "Help (F1)" }));
+
+  // ---- navigation pane ----
+  const tree = el("nav", { class: "wm-tree", "aria-label": "Navigation" });
+  let curNav = "albums";
+  function renderTree() {
+    tree.replaceChildren(...NAV.map(([id, label, ic]) => id === "-"
+      ? el("div", { class: "wm-node head" }, el("span", { class: "wm-ic", style: `background-image:${url(ic, 1)}` }), label)
+      : el("button", { class: `wm-node ${curNav === id && (view === "now") === (id === "now") ? "on" : ""} ${id === "now" ? "np" : ""}`, onclick: () => (id === "now" ? setView("now") : go(id)) },
+        el("span", { class: "wm-ic", style: `background-image:${url(ic, 1)}` }), label)));
+  }
+
+  // ---- library ----
+  const main = el("div", { class: "lib-main" });
+  const crumbs = el("div", { class: "lib-crumbs", hidden: true });
+  const browser = createBrowser({ main, crumbs, onSection: (s, q) => { curNav = q ? "" : s; renderTree(); renderCrumbs(s, q); } });
+  new MutationObserver(() => renderCrumbs(curNav)).observe(crumbs, { childList: true, subtree: true, characterData: true });
+  const libPane = el("div", { class: "wm-lib" }, crumbs, main);
+  function renderCrumbs(s, q) {
+    const title = crumbs.querySelector(".crumb-title")?.textContent || "";
+    const label = NAV.find(([id]) => id === s)?.[1];
+    const parts = view === "now" ? ["Now Playing"] : ["Library", ...(q ? ["Search results"] : label ? ["Music", label] : []), ...(title && title !== label && !q ? [title] : [])];
+    crumbBar.replaceChildren(el("span", { class: "wm-crumb-ic", style: `background-image:${url(view === "now" ? "29718" : "29711", 1)}` }),
+      ...parts.flatMap((p, i) => [el("span", { class: "wm-crumb-sep" }, "▸"), el("button", { class: "wm-crumb", onclick: () => crumbClick(i, parts) }, p)]));
+    back.disabled = !history.length && !crumbs.querySelector(".crumb-back");
+  }
+  function crumbClick(i, parts) {
+    if (parts[0] === "Now Playing") return;
+    if (i === 0) go("albums");
+    else if (i === 1) go("artists");
+    else if (i === 2 && parts.length > 3) crumbs.querySelector(".crumb-back")?.click();
+  }
+  const fwdStack = [];
+  function go(id, keep) {
+    if (view === "now") setView("lib", true);
+    if (!keep) search.value = "";
+    history.push(curNav); fwdStack.length = 0;
+    browser.go(id);
+  }
+  function goBack() {
+    if (view === "now") return setView("lib");
+    const b = crumbs.querySelector(".crumb-back");
+    if (b) return b.click();
+    const prev = history.pop();
+    if (prev) { fwdStack.push(curNav); browser.go(prev); }
+  }
+  function goFwd() { const n = fwdStack.pop(); if (n) { history.push(curNav); browser.go(n); } }
+
+  // ---- list pane ("Play" tab): the Now Playing list ----
+  const listArt = el("div", { class: "wm-listart" });
+  const listTitle = el("div", { class: "wm-listtitle" });
+  const listRows = el("div", { class: "wm-listrows", role: "listbox", "aria-label": "Now Playing list" });
+  const listFoot = el("div", { class: "wm-listfoot" });
+  const listPane = el("aside", { class: "wm-listpane" },
+    el("div", { class: "wm-listbar" },
+      spriteButton("WMP_TOOLBARBUTTON_PNG", 3, "Save list", saveList, { cls: "wm-tb", edge: 3 }),
+      spriteButton("WMP_TOOLBARBUTTON_PNG", 3, "Clear list", () => cmd("clear"), { cls: "wm-tb", edge: 3 })),
+    el("div", { class: "wm-listhead" }, listArt, listTitle),
+    el("div", { class: "wm-listsep" }),
+    listRows, listFoot);
+  async function saveList() {
+    if (!st?.queue?.length) return;
+    const n = await ask("Save the Now Playing list as", { input: true, ok: "SAVE" });
+    if (n) api("playlists", { name: n, ids: st.queue.map((q) => q.id) });
+  }
+  function renderList() {
+    const q = st?.queue || [];
+    listTitle.replaceChildren(el("div", { class: "wm-lt1" }, q.length ? (st.source || "Unsaved list") : "Unsaved list"),
+      el("div", { class: "wm-lt2" }, q.length ? `${q.length} item${q.length === 1 ? "" : "s"}` : "Drag items here to create a playlist"));
+    listRows.replaceChildren(...q.map((t, i) => {
+      const r = el("div", { class: `wm-lrow ${i === st.cur ? "cur" : ""}`, role: "option", title: `${t.title} — ${t.artist || ""}` },
+        el("span", { class: "wm-lr-t" }, t.title), el("span", { class: "wm-lr-d" }, fmt(t.durationMs)));
+      r.addEventListener("dblclick", () => cmd("playAt", { i }));
+      r.addEventListener("contextmenu", (e) => contextMenu(e.clientX, e.clientY, [
+        { label: "Play", run: () => cmd("playAt", { i }) },
+        { label: "Move up", run: () => cmd("move", { i, j: Math.max(0, i - 1) }) },
+        { label: "Move down", run: () => cmd("move", { i, j: Math.min(q.length - 1, i + 1) }) },
+        "-", { label: "Remove from list", run: () => cmd("remove", { i }) },
+      ]));
+      return r;
+    }));
+    const ms = q.reduce((s, t) => s + (t.durationMs || 0), 0);
+    listFoot.textContent = q.length ? `${q.length} item${q.length === 1 ? "" : "s"}, ${Math.round(ms / 60000)} minutes` : "";
+    listRows.querySelector(".cur")?.scrollIntoView({ block: "nearest" });
+  }
+
+  // ---- Now Playing view: the old light show (or the album art) ----
+  const viz = el("canvas", { class: "wm-viz", "aria-hidden": "true" });
+  const npArt = el("div", { class: "wm-npart" });
+  const npInfo = el("div", { class: "wm-npinfo" });
+  const nowPane = el("div", { class: "wm-now", hidden: true }, viz, npArt, npInfo);
+  nowPane.addEventListener("contextmenu", (e) => contextMenu(e.clientX, e.clientY, [
+    { label: `${vizMode === "prism" ? "● " : ""}Visualization: Prism light show`, run: () => { vizMode = "prism"; applyViz(); } },
+    { label: `${vizMode === "art" ? "● " : ""}Album art`, run: () => { vizMode = "art"; applyViz(); } },
+    "-", { label: "Go to Library", run: () => setView("lib") },
+  ]));
+  nowPane.addEventListener("dblclick", () => toggleMax());
+  const applyViz = () => { nowPane.dataset.viz = vizMode; };
+  applyViz();
+
+  const body = el("div", { class: "wm-body" }, tree, el("div", { class: "wm-centre" }, libPane, nowPane), listPane);
+
+  // ---- transport bar (glass) ----
+  const seek = wmSlider({ cls: "wm-seek", track: "4159", fill: "3881", thumbs: ["3883", "3884", "3884"], thumbW: 16, height: 9, title: "Seek", hideThumb: true,
+    onChange: (v) => cmd("seek", { ms: Math.round(v * (tick.durationMs || 0)) }) });
+  const vol = wmSlider({ cls: "wm-vol", track: "5240", thumbs: ["3885", "3886", "3887"], thumbW: 14, height: 23, title: "Volume", onInput: (v) => cmd("volume", { v }) });
+  const shuffle = buttonGroup({ w: 25, h: 25, normal: "4723", hover: "4724", down: "4725", map: "4726", buttons: { "#ff0000": { title: "Turn shuffle on", glyph: "4175", onclick: () => cmd("shuffle", { on: !st?.shuffle }) } } });
+  const repeat = buttonGroup({ w: 25, h: 25, normal: "4723", hover: "4724", down: "4725", map: "4726", buttons: { "#ff0000": { title: "Turn repeat on", glyph: "4177", onclick: () => cmd("repeat") } } });
+  const playGlow = el("div", { class: "wm-glow", style: `background-image:${url("4160")}` });
+  const transport = buttonGroup({ w: 182, h: 51, normal: "4153", hover: "4154", down: "4155", map: "4157", cls: "wm-transport",
+    buttons: {
+      "#ff0000": { title: "Stop", glyph: "4179", onclick: () => cmd("stop") },
+      "#00ffff": { title: "Previous", glyph: "4168", onclick: () => cmd("prev") },
+      "#00ff00": { title: "Play", glyph: "4162", onclick: () => cmd("toggle") },
+      "#0000ff": { title: "Next", glyph: "4166", onclick: () => cmd("next") },
+    } });
+  transport.el.append(playGlow);
+  transport.onOver((p) => {
+    const on = !!p && p.glyph === playPart()?.glyph;
+    if (on) Object.assign(playGlow.style, { left: `${p.cx - 26}px`, top: `${p.cy - 26}px` });
+    playGlow.classList.toggle("on", on);
+  });
+  const playPart = () => transport.part("#00ff00");
+  const mute = buttonGroup({ w: 39, h: 25, normal: "4619", hover: "4620", down: "4621", map: "4625",
+    buttons: {
+      "#ff0000": { title: "Mute", glyph: "5247", onclick: () => { muted = !muted; if (muted) { lastVol = st?.volume || 0.8; cmd("volume", { v: 0 }); } else cmd("volume", { v: lastVol || 0.8 }); } },
+      "#00ff00": { title: "Volume", onclick: () => vol.el.focus() },
+    } });
+  let muted = false, lastVol = 0.8;
+  const modeBtn = buttonGroup({ w: 25, h: 25, normal: "4723", hover: "4724", down: "4725", map: "4726", buttons: { "#ff0000": { title: "Switch to Now Playing", glyph: "4191", onclick: () => setView(view === "now" ? "lib" : "now") } } });
+  const meta = el("div", { class: "wm-meta" });
+  const time = el("button", { class: "wm-time", title: "Elapsed / remaining", onclick: () => { remaining = !remaining; } });
+  let remaining = false;
+  const transBar = el("div", { class: "wm-transbar" },
+    seek.el,
+    el("div", { class: "wm-transrow" },
+      el("div", { class: "wm-left" }, el("div", { class: "wm-miniart" }), el("div", { class: "wm-metawrap" }, meta, time)),
+      el("div", { class: "wm-controls" }, shuffle.el, repeat.el, el("div", { class: "wm-gap" }), transport.el, el("div", { class: "wm-gap" }), mute.el, vol.el),
+      el("div", { class: "wm-right" }, modeBtn.el)));
+
+  // ---- missing images note ----
+  const packNote = el("div", { class: "wm-packnote", hidden: true });
+  function showPackInfo(force) {
+    api("wmp12").then((s) => {
+      packFound = s.found;
+      root.classList.toggle("no-pack", !s.found);
+      if (s.found && !force) { packNote.hidden = true; return; }
+      packNote.hidden = false;
+      packNote.replaceChildren(el("div", { class: "wm-pn-box" },
+        el("div", { class: "wm-pn-t" }, s.found ? "Media Player 12 images" : "The Media Player 12 images aren't here yet"),
+        el("p", {}, s.found
+          ? `Kororythm is using the images in ${s.dir}.`
+          : "This layout draws Windows Media Player 12 with the player's own images, taken from your Windows 7 with Kororythm SkinLab. Kororythm doesn't include Microsoft's images."),
+        s.found ? null : el("ol", {},
+          el("li", {}, "Mount your Windows 7 disk so it has a drive letter."),
+          el("li", {}, "Run Kororythm SkinLab and press “Run every step”."),
+          el("li", {}, "Come back here: Kororythm looks in Documents\\Kororythm SkinLab by itself.")),
+        s.found || !s.looked?.length ? null : el("div", { class: "wm-pn-looked" }, `Looked in: ${s.looked.join(" · ")}`),
+        el("div", { class: "wm-pn-row" },
+          el("button", { class: "wm-pbtn", onclick: () => api("wmp12/folder", { pick: true }).then(() => location.reload()) }, "Choose the SkinLab folder…"),
+          s.found ? el("button", { class: "wm-pbtn", onclick: () => { packNote.hidden = true; } }, "OK") : el("button", { class: "wm-pbtn", onclick: () => cmd("layout", { name: "prism" }) }, "Use Prism instead"),
+          el("button", { class: "wm-pbtn", onclick: () => location.reload() }, "Look again"))));
+    }).catch(() => {});
+  }
+
+  root.append(el("div", { class: "wm-frame" }, caption, address, commandBar, body, transBar, packNote, el("div", { class: "wm-grip", title: "Resize" })));
+  setupGrip(root.querySelector(".wm-grip"));
+  renderTree(); renderTabs(); renderCrumbs("albums");
+  showPackInfo(false);
+
+  function setView(v, quiet) {
+    view = v;
+    nowPane.hidden = v !== "now";
+    libPane.hidden = v === "now";
+    root.classList.toggle("now", v === "now");
+    modeBtn.setGlyph("#ff0000", v === "now" ? "4190" : "4191");
+    renderTree();
+    if (!quiet) renderCrumbs(curNav);
+  }
+
+  const position = () => tick.playing ? Math.min(tick.durationMs || Infinity, tick.positionMs + (Date.now() - tick.at)) : tick.positionMs;
+
+  // ---- light show loop (the existing visualization) ----
+  const eng = prismEngine(viz);
+  let lastT = performance.now();
+  const sm = [0, 0, 0];
+  (function loop(now) {
+    const dt = Math.min(0.05, (now - lastT) / 1000 || 0.016); lastT = now;
+    const [b, m, h] = energy(bars);
+    const idle = tick.playing ? 0 : 0.12;
+    sm[0] += ((tick.playing ? b : idle) - sm[0]) * 0.35; sm[1] += ((tick.playing ? m : idle) - sm[1]) * 0.3; sm[2] += ((tick.playing ? h : idle * 0.5) - sm[2]) * 0.3;
+    if (view === "now" && vizMode === "prism" && !document.hidden) { eng.step(dt, sm[0], sm[1], sm[2]); eng.present(); }
+    const pos = position(), dur = tick.durationMs || st?.track?.durationMs || 0;
+    if (!seek.dragging()) seek.set(dur ? pos / dur : 0);
+    time.textContent = remaining && dur ? `-${fmt(dur - pos)}` : fmt(pos);
+    requestAnimationFrame(loop);
+  })(performance.now());
+
+  addEventListener("keydown", (e) => {
+    if (e.target.closest("input")) return;
+    if (e.key === " ") { e.preventDefault(); cmd("toggle"); }
+    else if (e.key === "ArrowRight" && !e.target.closest(".wm-slider")) cmd("seek", { ms: position() + 5000 });
+    else if (e.key === "ArrowLeft" && !e.target.closest(".wm-slider")) cmd("seek", { ms: Math.max(0, position() - 5000) });
+    else if (e.altKey && e.key === "ArrowLeft") goBack();
+  });
+
+  let artId = null;
+  return {
+    state(s) {
+      st = s;
+      tick = { positionMs: s.positionMs, durationMs: s.durationMs, playing: s.playing, at: Date.now() };
+      browser.state(s);
+      const t = s.track;
+      transport.setGlyph("#00ff00", s.playing ? "4164" : "4162");
+      if (transport.part("#00ff00")) transport.part("#00ff00").title = s.playing ? "Pause" : "Play";
+      shuffle.setGlyph("#ff0000", s.shuffle ? "4174" : "4175");
+      repeat.setGlyph("#ff0000", s.repeat !== "off" ? "4176" : "4177");
+      muted = s.volume === 0;
+      mute.setGlyph("#ff0000", muted ? "5244" : s.volume < 0.34 ? "5245" : s.volume < 0.67 ? "5246" : "5247");
+      if (!vol.dragging()) vol.set(s.volume);
+      meta.textContent = t ? `${t.title}${t.artist ? " — " + t.artist : ""}` : "";
+      root.querySelector(".wm-miniart").hidden = !t;
+      npInfo.replaceChildren(
+        el("div", { class: "wm-np-t" }, t?.title || "Nothing playing"),
+        el("div", { class: "wm-np-a" }, t ? [t.artist, t.album].filter(Boolean).join(" — ") : "Pick something in the Library"),
+        t ? el("div", { class: "wm-np-f" }, [t.codec, t.bitDepth ? `${t.bitDepth}-bit` : "", t.sampleRate ? `${t.sampleRate / 1000} kHz` : ""].filter(Boolean).join(" · ")) : null);
+      if (t?.id !== artId) {
+        artId = t?.id;
+        for (const box of [listArt, npArt, root.querySelector(".wm-miniart")]) {
+          box.replaceChildren();
+          const ph = el("div", { class: "wm-artph", style: `background-image:${url("ALBUM_0_PNG")}` });
+          box.append(ph);
+          if (t?.hasArt) { const i = el("img", { src: `/api/art/${t.id}`, alt: "" }); i.onload = () => ph.remove(); i.onerror = () => i.remove(); box.append(i); }
+        }
+      }
+      renderList();
+    },
+    tick(t) { tick = { ...t, at: Date.now() }; },
+    bars(b) { bars = b; },
+  };
+}
+
+function setupGrip(g) {
+  let start = null;
+  g.addEventListener("pointerdown", (e) => { e.preventDefault(); start = { x: e.screenX, y: e.screenY, w: innerWidth, h: innerHeight }; g.setPointerCapture(e.pointerId); });
+  g.addEventListener("pointermove", (e) => { if (start) winOp("resize", { w: Math.max(720, Math.round(start.w + e.screenX - start.x)), h: Math.max(480, Math.round(start.h + e.screenY - start.y)) }); });
+  g.addEventListener("pointerup", () => { start = null; });
+}
