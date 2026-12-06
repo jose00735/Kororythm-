@@ -147,8 +147,30 @@ class SyncClient(val host: String, val port: Int, private val pin: String?, priv
             Plan.parse(post("/v1/sync/start", body))
         }
 
-    /** Downloads a song into [dest], resuming a partial file; [progress] gets bytes as they come. */
-    suspend fun download(session: String, fp: String, dest: File, progress: (Long) -> Unit) = withContext(Dispatchers.IO) {
+    /**
+     * Downloads a song into [dest], resuming a partial file; [progress] gets bytes as they come.
+     * A partial file that is already [size] long is complete (an earlier sync stopped before
+     * filing it) and isn't asked for again; one the PC can't resume (416: longer than the
+     * song, or from an older copy) is thrown away and the song fetched from the start.
+     */
+    suspend fun download(session: String, fp: String, dest: File, size: Long = -1, progress: (Long) -> Unit) = withContext(Dispatchers.IO) {
+        if (size > 0 && dest.exists() && dest.length() == size) {
+            Recorder.log("SYNC", "${fp.take(8)}: already fully downloaded earlier (${size} B), filing it")
+            progress(size)
+            return@withContext
+        }
+        if (size > 0 && dest.exists() && dest.length() > size) dest.delete()
+        try {
+            fetch(session, fp, dest, progress)
+        } catch (e: SyncException) {
+            if (e.status != 416 || !dest.exists()) throw e
+            Recorder.log("SYNC", "${fp.take(8)}: the PC can't resume from ${dest.length()} B (416): starting this song over")
+            dest.delete()
+            fetch(session, fp, dest, progress)
+        }
+    }
+
+    private fun fetch(session: String, fp: String, dest: File, progress: (Long) -> Unit) {
         val have = if (dest.exists()) dest.length() else 0L
         val c = open("/v1/files/$fp?s=$session")
         c.readTimeout = 120_000

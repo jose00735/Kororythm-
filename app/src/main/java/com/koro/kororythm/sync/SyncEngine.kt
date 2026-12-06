@@ -130,35 +130,48 @@ class SyncEngine(private val context: Context, private val store: SyncStore = Sy
             val work = File(context.cacheDir, "sync").apply { mkdirs() }
             val got = java.util.concurrent.ConcurrentHashMap<String, Long>() // fp → new track id
             val done = java.util.concurrent.atomic.AtomicInteger()
+            // One song that won't copy doesn't stop the others: it's named at the end.
+            val failed = java.util.concurrent.ConcurrentLinkedQueue<String>()
+            suspend fun oneSong(title: String, block: suspend () -> Unit) {
+                try {
+                    block()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    rec.error("SYNC", "✗ \"$title\" couldn't be copied, going on with the rest", e)
+                    failed += title
+                }
+            }
             // Three files at a time: keeps the link busy while each one starts, ends and is filed.
             val lanes = kotlinx.coroutines.sync.Semaphore(PARALLEL)
             kotlinx.coroutines.coroutineScope {
                 for (t in plan.toPhone) launch(kotlinx.coroutines.Dispatchers.IO) {
-                    lanes.withPermit {
+                    lanes.withPermit { oneSong(t.title) {
                         val t0 = System.currentTimeMillis()
                         rec.log("SYNC", "→ phone: \"${t.title}\" (${t.size} B, ${t.fp.take(8)})")
                         ui { it.copy(current = t.title) }
                         SyncBus.flights.tryEmit(Flight(true, t.title, t.artId?.let { client.art(it) }))
                         val part = File(work, t.fp + ".part")
-                        client.download(plan.session, t.fp, part) { n -> ui { it.copy(bytes = it.bytes + n) } }
+                        client.download(plan.session, t.fp, part, t.size) { n -> ui { it.copy(bytes = it.bytes + n) } }
                         val ext = t.name.substringAfterLast('.', "flac").lowercase()
                         val mime = if (ext == "mp3") "audio/mpeg" else if (ext == "flac") "audio/flac" else "audio/*"
                         val uri = MusicStore.save(context, part, t.name, mime, "Music/Kororythm/Sync/" + t.folder)
-                        if (uri != null) {
+                        if (uri == null) throw java.io.IOException("Android wouldn't save it to Music/Kororythm/Sync")
+                        run {
                             val track = Scanner(context, dao).addOne(uri, t.name, part.length())
                             // Remember the PC's fingerprint (a 16-bit copy hashes differently but is the same song).
                             track?.let { dao.setSyncFp(it.id, t.fp); got[t.fp] = it.id }
                         }
                         part.delete()
-                        rec.log("SYNC", "✓ \"${t.title}\" saved as ${uri ?: "NOTHING (MediaStore refused)"} in ${System.currentTimeMillis() - t0} ms")
+                        rec.log("SYNC", "✓ \"${t.title}\" saved as $uri in ${System.currentTimeMillis() - t0} ms")
                         val d = done.incrementAndGet()
                         ui { it.copy(done = d) }
-                    }
+                    } }
                 }
                 for (t in plan.toPc) {
                     val local = byFp[t.fp] ?: continue
                     launch(kotlinx.coroutines.Dispatchers.IO) {
-                        lanes.withPermit {
+                        lanes.withPermit { oneSong(t.title) {
                             val t0 = System.currentTimeMillis()
                             rec.log("SYNC", "→ PC: \"${t.title}\" (${t.size} B, ${t.fp.take(8)})")
                             ui { it.copy(current = t.title) }
@@ -168,7 +181,7 @@ class SyncEngine(private val context: Context, private val store: SyncStore = Sy
                             rec.log("SYNC", "✓ \"${t.title}\" sent in ${System.currentTimeMillis() - t0} ms")
                             val d = done.incrementAndGet()
                             ui { it.copy(done = d) }
-                        }
+                        } }
                     }
                 }
             }
@@ -196,7 +209,8 @@ class SyncEngine(private val context: Context, private val store: SyncStore = Sy
             ui {
                 it.copy(phase = SyncPhase.DONE, current = null, at = System.currentTimeMillis(),
                     message = if (total == 0) "Already in sync" else "${plan.toPhone.size} to the phone · ${plan.toPc.size} to the PC" +
-                        if (plan.skipped > 0) " · ${plan.skipped} wait for more space" else "")
+                        (if (plan.skipped > 0) " · ${plan.skipped} wait for more space" else "") +
+                        (if (failed.isNotEmpty()) " · ${failed.size} couldn't be copied (${failed.take(2).joinToString()}${if (failed.size > 2) "…" else ""}) — SYNC again to retry" else ""))
             }
             if (plan.toPhone.isNotEmpty()) {
                 com.koro.kororythm.dj.AnalysisWorker.runNow(context)

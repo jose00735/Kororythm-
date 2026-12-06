@@ -57,6 +57,17 @@ class SyncClientInteropTest {
             assertArrayEquals(File(dir, "a.flac").readBytes(), dest.readBytes())
             assertEquals(File(dir, "a.flac").length() - 1000, got)
 
+            // an earlier sync left the whole song behind: it isn't asked for again (that was a 416)
+            val size = File(dir, "a.flac").length()
+            got = 0L
+            c.download(plan.session, plan.toPhone[0].fp, dest, size) { got += it }
+            assertArrayEquals(File(dir, "a.flac").readBytes(), dest.readBytes())
+            assertEquals(size, got)
+            // a leftover the PC can't resume from (no size known, so the 416 path): fetched from the start
+            dest.writeBytes(File(dir, "a.flac").readBytes() + ByteArray(10))
+            c.download(plan.session, plan.toPhone[0].fp, dest) {}
+            assertArrayEquals(File(dir, "a.flac").readBytes(), dest.readBytes())
+
             c.upload(plan.session, tracks[1].fp, night.length(), { night.inputStream() }) {}
             val merged = c.finish(plan.session, mapOf(tracks[0].fp to PlayCount(2, 5)))
             assertEquals(2, merged[tracks[0].fp]?.plays)

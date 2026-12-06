@@ -54,6 +54,10 @@ object HelpNav {
 }
 
 val WHATS_NEW = listOf(
+    HelpTopic("Sync no longer gets stuck", "LIBRARY ▸ ⇅ ▸ SYNC", listOf(
+        "Songs an interrupted sync had already brought over are filed instead of failing every sync after it (the PC's \"416\").",
+        "A song that won't copy is skipped and named at the end; the rest still sync. SYNC again retries it.",
+    ), HelpGo.SYNC, "OPEN SYNC"),
     HelpTopic("Problem recorder", "LIBRARY ▸ ⇅ ▸ ● RECORD", listOf(
         "Sync stops or acts strangely? Press ● RECORD, make it happen (start the sync, lock the screen…), then STOP.",
         "Everything the sync did is in a file: it's saved to Download/Kororythm and the share sheet opens to send it. The PC has the same button in its Sync window.",
