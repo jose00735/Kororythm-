@@ -63,7 +63,15 @@ func (a *App) Handler(ui fs.FS) http.Handler {
 		writeJSON(w, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("GET /api/art/{id}", func(w http.ResponseWriter, r *http.Request) {
-		b, mime, ok := a.Lib.Art(r.PathValue("id"))
+		id := r.PathValue("id")
+		var b []byte
+		var mime string
+		var ok bool
+		if sz, err := strconv.Atoi(r.URL.Query().Get("s")); err == nil && sz > 0 {
+			b, mime, ok = a.thumbs.Thumb(id, sz, a.Lib.Art) // small copy for lists and grids
+		} else {
+			b, mime, ok = a.Lib.Art(id)
+		}
 		if !ok {
 			http.NotFound(w, r)
 			return

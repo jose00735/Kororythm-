@@ -128,6 +128,7 @@ type Engine struct {
 	events     chan Event
 	mixBuf     []float32
 	preloading bool
+	gen        uint64 // bumped whenever the current song changes, so a late preload is not mistaken for the next song
 
 	// DJ deck (see internal/dj): transitions, tempo, effect pads, levelling.
 	djs               dj.Settings
@@ -227,6 +228,7 @@ func (e *Engine) Play(id, path string) error {
 	}
 	e.dropGhost()
 	e.cur = s
+	e.gen++
 	e.playing = true
 	e.eq.Reset()
 	e.tempo.Reset()
@@ -280,6 +282,7 @@ func (e *Engine) startTransition(s *source, mode dj.Transition) {
 		e.outro.Push(e.history) // rewind and scratch work on what was just heard
 	}
 	e.cur = s
+	e.gen++
 	e.intro, e.hold = nil, !mode.Overlap
 	if mode.Overlap {
 		e.intro = dj.NewIntro(mode, OutRate, dur)
@@ -296,6 +299,7 @@ func (e *Engine) RefreshNext() {
 		e.next.close()
 		e.next = nil
 	}
+	e.gen++ // a preload under way asked the old queue
 	e.mu.Unlock()
 	e.preload()
 }
@@ -328,6 +332,7 @@ func (e *Engine) preload() {
 	}
 	e.preloading = true
 	fn := e.nextFn
+	gen := e.gen
 	e.mu.Unlock()
 	go func() {
 		id, path, ok := fn()
@@ -340,14 +345,18 @@ func (e *Engine) preload() {
 		}
 		e.mu.Lock()
 		e.preloading = false
+		stale := e.gen != gen // the song changed (Next, a click in the list) while this was loading
 		if s != nil {
-			if e.next == nil && e.cur != nil {
+			if !stale && e.next == nil && e.cur != nil {
 				e.next = s
 			} else {
 				s.close()
 			}
 		}
 		e.mu.Unlock()
+		if stale {
+			e.preload() // ask again for what follows the song playing now
+		}
 	}()
 }
 
@@ -366,6 +375,7 @@ func (e *Engine) Stop() {
 		e.next = nil
 	}
 	e.dropGhost()
+	e.gen++
 	e.playing = false
 	e.mu.Unlock()
 	e.spec.Silence()
@@ -543,7 +553,10 @@ func (e *Engine) ghostMix(out []float32, n int) {
 	for i := 0; i < k*2; i++ {
 		out[i] += g[i] * e.ghost.gain
 	}
-	if e.outro.Finished() || (k == 0 && e.ghost.eof && !e.outro.NeedsInput()) {
+	// The old song can run out before its effect does (Next pressed in its last
+	// seconds, or auto-mix): then the effect is starved and would never finish,
+	// and with a drop transition the new song stayed silent behind it for good.
+	if e.outro.Finished() || (e.ghost.eof && k < n) {
 		e.ghost.close()
 		e.ghost, e.outro, e.hold, e.trans = nil, nil, false, ""
 	}
@@ -603,6 +616,7 @@ func (e *Engine) Read(out []float32) {
 		e.tempo.Reset()
 		if e.next != nil {
 			e.cur, e.next = e.next, nil
+			e.gen++
 			started = append(started, e.cur.id)
 		} else {
 			ended = true

@@ -49,7 +49,12 @@ type State struct {
 
 // Player is the music player: queue + engine + settings.
 type Player struct {
-	mu       sync.Mutex
+	mu sync.Mutex
+	// op makes song changes (Next, Prev, a click in the list) happen one at a
+	// time. Two quick clicks on Next used to run side by side: the queue moved
+	// twice but the engine could start the songs in the other order, so the
+	// cover showed one song while another kept playing.
+	op       sync.Mutex
 	lib      *library.Library
 	eng      *audio.Engine
 	set      *settings.Store
@@ -145,13 +150,21 @@ func (p *Player) events() {
 	}
 }
 
-// playIndex starts item i now. Caller must not hold mu.
+// playIndex starts item i now. Caller must not hold mu or op.
 func (p *Player) playIndex(i int) {
+	p.op.Lock()
+	defer p.op.Unlock()
+	p.playIndexOp(i)
+}
+
+// playIndexOp is playIndex for a caller that holds op.
+func (p *Player) playIndexOp(i int) {
 	p.mu.Lock()
 	if i < 0 || i >= len(p.q.Items) {
 		p.mu.Unlock()
 		return
 	}
+	prev := p.q.Cur
 	p.q.Cur = i
 	id := p.q.Items[i].ID
 	p.mu.Unlock()
@@ -163,8 +176,24 @@ func (p *Player) playIndex(i int) {
 		p.changed()
 		return
 	}
-	_ = p.eng.Play(t.ID, t.Path)
+	if err := p.eng.Play(t.ID, t.Path); err != nil {
+		p.keepPlaying(prev)
+	}
 	p.changed()
+}
+
+// keepPlaying points the queue back at the song still sounding after a song
+// failed to open, so the screen shows what you hear.
+func (p *Player) keepPlaying(prev int) {
+	id := p.eng.Status().ID
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if id == "" {
+		return
+	}
+	if prev >= 0 && prev < len(p.q.Items) && p.q.Items[prev].ID == id {
+		p.q.Cur = prev
+	}
 }
 
 // PlayTracks replaces the queue and plays from start.
@@ -227,7 +256,10 @@ func (p *Player) Stop() { p.eng.Stop(); p.changed() }
 
 // Next skips forward, with the DJ transition when one is set.
 func (p *Player) Next() {
+	p.op.Lock()
+	defer p.op.Unlock()
 	p.mu.Lock()
+	prev := p.q.Cur
 	i, ok := p.q.Next()
 	var id string
 	if ok {
@@ -239,15 +271,19 @@ func (p *Player) Next() {
 	}
 	t, found := p.lib.Get(id)
 	if !found {
-		p.playIndex(i)
+		p.playIndexOp(i)
 		return
 	}
-	_ = p.eng.TransitionTo(t.ID, t.Path)
+	if err := p.eng.TransitionTo(t.ID, t.Path); err != nil {
+		p.keepPlaying(prev)
+	}
 	p.changed()
 }
 
 // Prev restarts the song if it is past 3 s, otherwise goes back one.
 func (p *Player) Prev() {
+	p.op.Lock()
+	defer p.op.Unlock()
 	if p.eng.Status().PositionMs > 3000 {
 		_ = p.eng.SeekMs(0)
 		p.changed()
@@ -257,7 +293,7 @@ func (p *Player) Prev() {
 	i, ok := p.q.Prev()
 	p.mu.Unlock()
 	if ok {
-		p.playIndex(i)
+		p.playIndexOp(i)
 	}
 }
 

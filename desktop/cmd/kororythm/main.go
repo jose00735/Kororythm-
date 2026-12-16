@@ -49,11 +49,34 @@ func (h *host) get(n string) *application.WebviewWindow {
 func (h *host) SetBounds(n string, r winmgr.Rect) {
 	if w := h.get(n); w != nil {
 		old := w.Bounds()
+		if old.Width == r.W && old.Height == r.H && old.Width > 0 {
+			// Only moving (a drag): keep the page's size exactly as it is.
+			if old.X == r.X && old.Y == r.Y {
+				return
+			}
+			if application.InvokeSyncWithResult(func() bool { return moveOnly(w, r) }) {
+				return
+			}
+		}
 		w.SetBounds(application.Rect{X: r.X, Y: r.Y, Width: r.W, Height: r.H})
 		if old.Width != r.W || old.Height != r.H {
 			applyShape(n, w)
 		}
 	}
+}
+
+// Bounds is where a window really is (Windows itself can move one: Win+arrows,
+// a monitor or scale change), so a drag starts from the truth.
+func (h *host) Bounds(n string) (winmgr.Rect, bool) {
+	w := h.get(n)
+	if w == nil || !w.IsVisible() || w.IsMinimised() {
+		return winmgr.Rect{}, false
+	}
+	b := w.Bounds()
+	if b.Width <= 0 || b.Height <= 0 {
+		return winmgr.Rect{}, false
+	}
+	return winmgr.Rect{X: b.X, Y: b.Y, W: b.Width, H: b.Height}, true
 }
 func (h *host) Show(n string) {
 	if w := h.get(n); w != nil {

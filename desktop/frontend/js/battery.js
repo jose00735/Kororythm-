@@ -134,6 +134,13 @@ void main(){
   o = vec4(texelFetch(pal, ivec2(int(floor(v * 255. + .5)), 0), 0).rgb, 1.);
 }`;
 
+// Copy: carries the picture over, scaled, when the surface changes size, so a
+// resize (or the window settling on a new size) does not start Battery over.
+const FS_COPY = `#version 300 es
+precision highp float; precision highp sampler2D;
+uniform sampler2D src; uniform vec2 size; out vec4 o;
+void main(){ o = texture(src, gl_FragCoord.xy / size); }`;
+
 const SHIFT_KIND = { CLinearShift: 1, CRingSpinShift: 2, CShiitake: 3, CStarburstShift: 4, CStretchShift: 5, CSwirlShift: 6, CTileShift: 7, CTwirlocity: 8 };
 
 // ---------------------------------------------------------------- palettes --
@@ -434,7 +441,7 @@ export function batteryEngine(canvas) {
     for (let i = 0; i < n; i++) { const name = gl.getActiveUniform(prog, i).name; u[name.replace("[0]", "")] = gl.getUniformLocation(prog, name); }
     return { prog, u, a: gl.getAttribLocation(prog, "a"), v: gl.getAttribLocation(prog, "v") };
   };
-  const shiftP = compile(VS_QUAD, FS_SHIFT), blurP = compile(VS_QUAD, FS_BLUR), boxP = compile(VS_QUAD, FS_BOXH), drawP = compile(VS_DRAW, FS_DRAW), showP = compile(VS_QUAD, FS_SHOW);
+  const shiftP = compile(VS_QUAD, FS_SHIFT), blurP = compile(VS_QUAD, FS_BLUR), boxP = compile(VS_QUAD, FS_BOXH), drawP = compile(VS_DRAW, FS_DRAW), showP = compile(VS_QUAD, FS_SHOW), copyP = compile(VS_QUAD, FS_COPY);
 
   const quadBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
@@ -448,8 +455,7 @@ export function batteryEngine(canvas) {
 
   let W = 0, H = 0, s = 1, tex = [], fbo = [], cur = 0;
   function surface(w, h) {
-    for (const t of tex) gl.deleteTexture(t);
-    for (const f of fbo) gl.deleteFramebuffer(f);
+    const oldTex = tex, oldFbo = fbo, oldCur = cur;
     tex = []; fbo = [];
     for (let i = 0; i < 3; i++) { // two surfaces and the blur's scratch
       const t = gl.createTexture();
@@ -463,6 +469,17 @@ export function batteryEngine(canvas) {
       gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
       tex.push(t); fbo.push(f);
     }
+    if (oldTex.length) { // keep what was on screen, scaled to the new size
+      gl.useProgram(copyP.prog);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, oldTex[oldCur]);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.uniform1i(copyP.u.src, 0);
+      gl.uniform2f(copyP.u.size, w, h);
+      for (const i of [0, 1]) { gl.bindFramebuffer(gl.FRAMEBUFFER, fbo[i]); gl.viewport(0, 0, w, h); quad(); }
+      for (const t of oldTex) gl.deleteTexture(t);
+      for (const f of oldFbo) gl.deleteFramebuffer(f);
+    }
+    cur = 0;
     W = w; H = h; s = Math.min(16, Math.max(1, Math.round(Math.sqrt((w * h) / BASE))));
   }
 

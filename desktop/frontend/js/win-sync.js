@@ -2,7 +2,7 @@
 // The stage animates every step: a radar while it waits, a line between the PC
 // and the phone once they talk, album covers flying along it in the direction
 // they go, and the parrot landing on the phone when it is all done.
-import { el, textButton, titleBar, resizeGrip, ask } from "./ui.js";
+import { el, artUrl, textButton, titleBar, resizeGrip, ask } from "./ui.js";
 import { api, on } from "./bridge.js";
 import { parrot } from "./icons.js";
 
@@ -15,7 +15,7 @@ export function syncWindow(root) {
   let done = 0, total = 0, bytes = 0, totalBytes = 0;
   let doneAt = 0, phaseAt = performance.now();
   const flyers = []; // covers in flight
-  const art = new Map();
+  const art = new Map(); // recent covers only: a big sync used to keep every one
   const parrotImg = new Image();
   parrotImg.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(parrot.replace('aria-hidden="true" class="parrot" ', 'xmlns="http://www.w3.org/2000/svg" '));
 
@@ -134,8 +134,12 @@ export function syncWindow(root) {
 
   function cover(id) {
     if (!id) return null;
-    if (!art.has(id)) { const i = new Image(); i.src = `/api/art/${encodeURIComponent(id)}`; art.set(id, i); }
-    return art.get(id);
+    let i = art.get(id);
+    if (i) { art.delete(id); art.set(id, i); return i; } // most recent last
+    i = new Image(); i.decoding = "async"; i.src = artUrl(id, 48);
+    art.set(id, i);
+    while (art.size > 24) art.delete(art.keys().next().value);
+    return i;
   }
 
   function event(e) {
@@ -150,6 +154,7 @@ export function syncWindow(root) {
         sub.textContent = e.message; break;
       case "file":
         flyers.push({ dir: e.dir, t0: performance.now(), img: cover(e.artId), title: e.title });
+        if (flyers.length > 12) flyers.splice(0, flyers.length - 12); // hidden window: no frames prune them
         headline.textContent = e.title || "Syncing";
         sub.textContent = `${e.dir === "toPc" ? "From" : "To"} ${e.device}${e.artist ? " · " + e.artist : ""}`; break;
       case "progress":

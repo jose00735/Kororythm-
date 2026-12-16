@@ -220,3 +220,19 @@ body:has(.w-wmp12) .ctx-sep { background: #e0e0e0; margin: 3px 2px 3px 26px; }
 .aero:not(.glass) .wm-frame { background-image: var(--reflection),
     linear-gradient(180deg, #bcd3ec 0%, #a7c3e2 46%, #9cbbde 100%); background-size: 100% 100%, auto; }
 .glass .wm-tab, .glass .wm-meta, .glass .wm-time { text-shadow: 0 0 12px #fff, 0 0 8px #fff, 0 0 4px #fff, 0 0 2px #fff; }
+
+/* Now Playing: the transport floats over the picture on see-through glass and
+   fades away when the mouse rests, the way Media Player 12's own did. */
+.w-wmp12.now .wm-client { position: relative; }
+.w-wmp12.now .wm-transbar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5;
+  background: linear-gradient(180deg, rgba(6,16,22,0) 0%, rgba(6,16,22,0.38) 30%, rgba(6,16,22,0.62) 100%);
+  opacity: 1; transition: opacity 0.35s ease-out; }
+.w-wmp12.now.idle .wm-transbar { opacity: 0; transition: opacity 1.2s ease-in; }
+.w-wmp12.now .wm-nptitle, .w-wmp12.now .wm-npswitch { transition: opacity 0.35s ease-out; }
+.w-wmp12.now.idle .wm-nptitle, .w-wmp12.now.idle .wm-npswitch { opacity: 0; transition: opacity 1.2s ease-in; }
+.w-wmp12.now.idle .wm-now { cursor: none; }
+/* the song's details step up out of the bar's way while it shows */
+.w-wmp12.now .wm-npinfo, .w-wmp12.now .wm-now[data-viz="battery"] .wm-npart { transition: bottom 0.35s ease-out; }
+.w-wmp12.now:not(.idle) .wm-npinfo { bottom: 98px; }
+.w-wmp12.now:not(.idle) .wm-now[data-viz="battery"] .wm-npinfo { bottom: 102px; }
+.w-wmp12.now:not(.idle) .wm-now[data-viz="battery"] .wm-npart { bottom: 98px; }

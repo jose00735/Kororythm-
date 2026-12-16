@@ -1,7 +1,7 @@
 // Pod layout: a borderless window drawn as the iPod outline, with a screen and
 // a click wheel. Turn the wheel by dragging round it, with the mouse wheel or
 // the arrow keys; Enter is the centre button, Esc or Backspace is MENU.
-import { el, fmt, iconButton } from "./ui.js";
+import { el, fmt, artUrl, iconButton } from "./ui.js";
 import { cmd, winOp } from "./bridge.js";
 import { icon } from "./icons.js";
 import { podMenu } from "./podmenu.js";
@@ -81,7 +81,7 @@ export function podWindow(root) {
   }
 
   // Drag round the ring: one step every 15 degrees.
-  let last = null, acc = 0, moved = false;
+  let last = null, acc = 0, moved = false, downBtn = null;
   const angleOf = (e) => {
     const r = wheel.getBoundingClientRect();
     return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2));
@@ -89,6 +89,9 @@ export function podWindow(root) {
   wheel.addEventListener("pointerdown", (e) => {
     if (e.target.closest(".pw-centre")) return;
     last = angleOf(e); acc = 0; moved = false;
+    // Remember the button now: with the pointer captured by the wheel, pointerup's
+    // target is the wheel itself, so MENU, ⏮, ⏭ and ⏯ never reacted before.
+    downBtn = e.target.closest(".pw-btn");
     wheel.setPointerCapture(e.pointerId);
   });
   wheel.addEventListener("pointermove", (e) => {
@@ -102,11 +105,14 @@ export function podWindow(root) {
     const stepAng = Math.PI / 12;
     while (Math.abs(acc) >= stepAng) { const s = Math.sign(acc); acc -= s * stepAng; moved = true; turn(s); }
   });
+  wheel.addEventListener("pointercancel", () => { last = null; downBtn = null; });
   wheel.addEventListener("pointerup", (e) => {
-    const wasMoved = moved;
-    last = null;
-    if (wasMoved) return;
-    const b = e.target.closest(".pw-btn");
+    const wasMoved = moved, b = downBtn;
+    last = null; downBtn = null;
+    if (wasMoved || !b) return;
+    // Released over the same button it was pressed on (like a real click).
+    const over = document.elementFromPoint(e.clientX, e.clientY)?.closest(".pw-btn");
+    if (over !== b) return;
     if (b?.classList.contains("pw-menu")) menuBtn();
     else if (b?.classList.contains("pw-prev")) cmd("prev");
     else if (b?.classList.contains("pw-next")) cmd("next");
@@ -157,9 +163,15 @@ export function podWindow(root) {
       prog.style.setProperty("--p", dur ? `${(pos / dur) * 100}%` : "0%");
       tL.textContent = fmt(pos); tR.textContent = "-" + fmt(Math.max(0, dur - pos));
     }
+    playIcon();
+  }
+  let shownPlaying = null;
+  function playIcon() { // only touch the DOM when it changes (this runs every frame)
+    if (shownPlaying === tick.playing) return;
+    shownPlaying = tick.playing;
     bar.querySelector(".pod-play-ic").innerHTML = tick.playing ? icon.play : icon.pause;
   }
-  (function loop() { if (mode !== "menu") drawNow(); else bar.querySelector(".pod-play-ic").innerHTML = tick.playing ? icon.play : icon.pause; requestAnimationFrame(loop); })();
+  (function loop() { if (mode !== "menu") drawNow(); else playIcon(); requestAnimationFrame(loop); })();
 
   return {
     state(s) {
@@ -174,7 +186,7 @@ export function podWindow(root) {
       if (t?.id !== artId) {
         artId = t?.id;
         art.replaceChildren();
-        if (t?.hasArt) { const img = el("img", { src: `/api/art/${t.id}`, alt: "" }); img.onerror = () => img.remove(); art.append(img); }
+        if (t?.hasArt) { const img = el("img", { src: artUrl(t.id, 92), alt: "" }); img.onerror = () => img.remove(); art.append(img); }
       }
       if (first && s.playing) setMode("now");
       drawNow();

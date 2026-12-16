@@ -70,6 +70,7 @@ type App struct {
 	an      analysis
 	lyr     *lyrics.Store
 	lrc     *lyrics.Client
+	thumbs  *thumbCache
 }
 
 // New opens the library and settings in dir and starts the audio device.
@@ -78,7 +79,7 @@ func New(dir string, host winmgr.Host) (*App, error) {
 	lib := library.Open(filepath.Join(dir, "library.json"))
 	// No folder is picked for you: a new setup starts empty and you add your own in Settings.
 	eng := audio.NewEngine()
-	a := &App{Lib: lib, Eng: eng, Set: set, Hub: NewHub(), stop: make(chan struct{})}
+	a := &App{Lib: lib, Eng: eng, Set: set, Hub: NewHub(), stop: make(chan struct{}), thumbs: newThumbCache()}
 	a.Player = player.New(lib, eng, set)
 	a.lyr, a.lrc = lyrics.OpenStore(lyricsFile(dir)), lyrics.NewClient()
 	eng.SetInfo(func(id string) (float64, float64, bool) {

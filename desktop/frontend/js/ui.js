@@ -16,6 +16,9 @@ export function el(tag, attrs = {}, ...kids) {
   return e;
 }
 
+/** A song's cover sized for a box px CSS pixels wide (small copies keep the window light). */
+export const artUrl = (id, px) => `/api/art/${encodeURIComponent(id)}${px ? `?s=${Math.ceil(px * (devicePixelRatio || 1))}` : ""}`;
+
 export const fmt = (ms) => {
   if (!ms || ms < 0) ms = 0;
   const s = Math.floor(ms / 1000);

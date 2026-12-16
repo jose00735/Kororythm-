@@ -3,7 +3,7 @@
 // (Kororythm ships none of them). The images are asked for by the player's own
 // resource names, the way its skin did: 4153 is the transport group, 4157 the
 // colour map that says which pixel belongs to which button, and so on.
-import { el, fmt, contextMenu, ask, dragBy } from "./ui.js";
+import { el, fmt, artUrl, contextMenu, ask, dragBy } from "./ui.js";
 import { cmd, winOp, api } from "./bridge.js";
 import { icon, parrot } from "./icons.js";
 import { createBrowser } from "./win-library.js";
@@ -127,7 +127,8 @@ function wmSlider({ cls, track, fill, thumbs, thumbW, height, onInput, onChange,
   const f = fill ? el("div", { class: "wm-fill", style: pic(fill) }) : null;
   const th = el("div", { class: "wm-thumb", style: `width:${thumbW}px;height:${height}px;background-image:${url(thumbs[0])}` });
   const box = el("div", { class: `wm-slider ${cls} ${hideThumb ? "hide-thumb" : ""}`, title, role: "slider", tabindex: "0", "aria-label": title, style: `height:${height}px` }, t, f, th);
-  let v = 0, drag = false;
+  let v = 0, drag = false, moveRaf = 0, moveX = 0;
+  for (const n of thumbs) load(n).catch(() => {}); // decoded before the first hover/press, so no flash
   const set = (x) => {
     v = Math.max(0, Math.min(1, x));
     const W = box.clientWidth - thumbW;
@@ -144,8 +145,20 @@ function wmSlider({ cls, track, fill, thumbs, thumbW, height, onInput, onChange,
     th.style.backgroundImage = url(thumbs[2] || thumbs[1]);
     set(at(e)); onInput?.(v);
   });
-  box.addEventListener("pointermove", (e) => { if (drag) { set(at(e)); onInput?.(v); } });
-  box.addEventListener("pointerup", () => { if (!drag) return; drag = false; box.classList.remove("dragging"); th.style.backgroundImage = url(thumbs[1]); onChange?.(v); });
+  // One update per frame while dragging (pointer events come faster than the screen draws).
+  box.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    moveX = at(e);
+    if (!moveRaf) moveRaf = requestAnimationFrame(() => { moveRaf = 0; if (drag) { set(moveX); onInput?.(v); } });
+  });
+  const release = (e) => {
+    if (!drag) return;
+    if (moveRaf) { cancelAnimationFrame(moveRaf); moveRaf = 0; }
+    if (e?.clientX != null) set(at(e));
+    drag = false; box.classList.remove("dragging"); th.style.backgroundImage = url(thumbs[1]); onChange?.(v);
+  };
+  box.addEventListener("pointerup", release);
+  box.addEventListener("pointercancel", () => release());
   box.addEventListener("keydown", (e) => {
     const d = e.key === "ArrowRight" ? 0.02 : e.key === "ArrowLeft" ? -0.02 : 0;
     if (d) { e.preventDefault(); set(v + d); onInput?.(v); onChange?.(v); }
@@ -409,7 +422,17 @@ export function wmp12Window(root) {
 
   // ---- transport bar (glass) ----
   const seek = wmSlider({ cls: "wm-seek", track: "4159", fill: "3881", thumbs: ["3883", "3884", "3884"], thumbW: 16, height: 9, title: "Seek", hideThumb: true, nine: 5,
-    onChange: (v) => cmd("seek", { ms: Math.round(v * (tick.durationMs || 0)) }) });
+    onChange: (v) => seekTo(Math.round(v * (tick.durationMs || 0))) });
+  // After a seek the next few position ticks can still carry the old place; the
+  // bar used to jump back there and forward again (the blink). Move at once and
+  // trust only ticks near the new place for a moment.
+  let seekHold = 0, seekMs = 0;
+  function seekTo(ms) {
+    seekMs = ms; seekHold = performance.now() + 1200;
+    tick = { ...tick, positionMs: ms, at: Date.now() };
+    cmd("seek", { ms });
+  }
+  const staleTick = (posMs) => performance.now() < seekHold && Math.abs(posMs - seekMs) > 1500;
   const vol = wmSlider({ cls: "wm-vol", track: "5240", thumbs: ["3885", "3886", "3887"], thumbW: 14, height: 23, title: "Volume", onInput: (v) => cmd("volume", { v }) });
   const shuffle = buttonGroup({ w: 25, h: 25, normal: "4723", hover: "4724", down: "4725", map: "4726", buttons: { "#ff0000": { title: "Turn shuffle on", glyph: "4175", onclick: () => cmd("shuffle", { on: !st?.shuffle }) } } });
   const repeat = buttonGroup({ w: 25, h: 25, normal: "4723", hover: "4724", down: "4725", map: "4726", buttons: { "#ff0000": { title: "Turn repeat on", glyph: "4177", onclick: () => cmd("repeat") } } });
@@ -541,8 +564,28 @@ export function wmp12Window(root) {
   // Windows turns the blur on as the window first shows: look again shortly after.
   for (const ms of [1200, 4000]) setTimeout(() => api("wmp12").then(applyFrame).catch(() => {}), ms);
 
+  // Now Playing: the controls fade out after a few seconds of a still mouse
+  // (while something plays) and come back on any movement, like the real player.
+  let idleT = 0;
+  function wake() {
+    root.classList.remove("idle");
+    clearTimeout(idleT);
+    if (view !== "now") return;
+    idleT = setTimeout(() => {
+      const busy = !tick.playing || seek.dragging() || vol.dragging() || transBar.matches(":hover") || document.querySelector(".ctx");
+      if (view === "now" && !busy) root.classList.add("idle"); else wake();
+    }, 3000);
+  }
+  for (const ev of ["pointermove", "pointerdown", "wheel", "keydown"]) addEventListener(ev, wake, { passive: true });
+  document.documentElement.addEventListener("pointerleave", () => { // the mouse left the window: fade soon
+    if (view !== "now" || !tick.playing) return;
+    clearTimeout(idleT);
+    idleT = setTimeout(() => { if (view === "now" && tick.playing) root.classList.add("idle"); }, 1000);
+  });
+
   function setView(v, quiet) {
     view = v;
+    wake();
     nowPane.hidden = v !== "now";
     libPane.hidden = v === "now";
     root.classList.toggle("now", v === "now");
@@ -556,6 +599,14 @@ export function wmp12Window(root) {
   // ---- Battery, Media Player 12's visualization (battery.js) ----
   let battery = null;
   try { battery = batteryEngine(viz); } catch (e) { console.error("Battery", e); }
+  // The GPU can drop the canvas's context (a driver reset, the window moving
+  // between monitors). Ask for it back and carry on with the same preset.
+  viz.addEventListener("webglcontextlost", (e) => { e.preventDefault(); });
+  viz.addEventListener("webglcontextrestored", () => {
+    const p = battery?.preset;
+    try { battery = batteryEngine(viz); } catch (e) { console.error("Battery", e); battery = null; }
+    if (p) battery?.load(p);
+  });
   let nextRandom = 0;
   function pickBattery(name) {
     batteryPick = name; save("wmp12.battery", name);
@@ -611,7 +662,8 @@ export function wmp12Window(root) {
   return {
     state(s) {
       st = s;
-      tick = { positionMs: s.positionMs, durationMs: s.durationMs, playing: s.playing, at: Date.now() };
+      if (!staleTick(s.positionMs)) tick = { positionMs: s.positionMs, durationMs: s.durationMs, playing: s.playing, at: Date.now() };
+      else tick = { ...tick, durationMs: s.durationMs, playing: s.playing };
       browser.state(s);
       const t = s.track;
       transport.setGlyph("#00ff00", s.playing ? "4164" : "4162");
@@ -633,12 +685,12 @@ export function wmp12Window(root) {
           box.replaceChildren();
           const ph = el("div", { class: "wm-artph", style: `background-image:${url("ALBUM_0_PNG")}` });
           box.append(ph);
-          if (t?.hasArt) { const i = el("img", { src: `/api/art/${t.id}`, alt: "" }); i.onload = () => ph.remove(); i.onerror = () => i.remove(); box.append(i); }
+          if (t?.hasArt) { const i = el("img", { src: artUrl(t.id, 200), alt: "", decoding: "async" }); i.onload = () => ph.remove(); i.onerror = () => i.remove(); box.append(i); }
         }
       }
       renderList();
     },
-    tick(t) { tick = { ...t, at: Date.now() }; },
+    tick(t) { if (!staleTick(t.positionMs)) tick = { ...t, at: Date.now() }; },
     levels(l) {
       if (typeof l !== "string") return;
       const bin = atob(l), out = new Uint8Array(bin.length);

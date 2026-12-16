@@ -165,3 +165,66 @@ func TestEndOfQueueStops(t *testing.T) {
 		t.Fatal("no ended event")
 	}
 }
+
+// Next pressed in the last moments of a song, with a drop transition (the new
+// song waits for the effect): the old song runs out before the effect does. The
+// effect must end then, or the new song stays silent behind it for good.
+func TestDropTransitionEndsWhenOldSongRunsOut(t *testing.T) {
+	e := NewEngine()
+	e.SetVolume(1)
+	d := e.DJ()
+	d.Transition, d.DurationMs = "brake", 3000
+	e.SetDJ(d)
+	if err := e.Play("head", "testdata/head.flac"); err != nil {
+		t.Fatal(err)
+	}
+	st := e.Status()
+	if err := e.SeekMs(st.DurationMs - 150); err != nil {
+		t.Fatal(err)
+	}
+	pull(e, 512)
+	if err := e.TransitionTo("tail", "testdata/tail.flac"); err != nil {
+		t.Fatal(err)
+	}
+	pull(e, OutRate) // one second: far past the 150 ms the old song had left
+	e.mu.Lock()
+	ghost, hold, cur := e.ghost, e.hold, e.cur
+	e.mu.Unlock()
+	if ghost != nil || hold {
+		t.Fatal("the effect never ended after the old song ran out; the new song is still held back")
+	}
+	if cur == nil || cur.id != "tail" || cur.outPos == 0 {
+		t.Fatal("the new song is not playing")
+	}
+}
+
+// A preload that was already under way when the song changed must not become the
+// next song: it was asked for the song after the old one.
+func TestLatePreloadIsNotUsed(t *testing.T) {
+	e := NewEngine()
+	gate := make(chan struct{})
+	asked := 0
+	e.SetNextFunc(func() (string, string, bool) {
+		asked++
+		if asked == 1 {
+			<-gate // the first ask is slow: Next happens meanwhile
+			return "stale", "testdata/tail.flac", true
+		}
+		return "fresh", "testdata/tail.flac", true
+	})
+	if err := e.Play("head", "testdata/head.flac"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(20 * time.Millisecond) // the preload is waiting at the gate
+	if err := e.Play("other", "testdata/a.flac"); err != nil {
+		t.Fatal(err)
+	}
+	close(gate)
+	waitPreload(t, e)
+	e.mu.Lock()
+	id := e.next.id
+	e.mu.Unlock()
+	if id != "fresh" {
+		t.Fatalf("next song is %q, want the one asked for after the change", id)
+	}
+}

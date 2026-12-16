@@ -24,6 +24,14 @@ type Host interface {
 	Hide(name string)
 }
 
+// BoundsReader is a Host that can say where a window really is. Windows itself
+// can move a window behind the manager's back (Win+arrow keys, a monitor or
+// scale change, maximising); a drag then has to start from the real place, or
+// the window jumps and snaps against edges it is not at.
+type BoundsReader interface {
+	Bounds(name string) (Rect, bool)
+}
+
 // Snap is how close (in pixels) an edge has to come before it snaps.
 const Snap = 12
 
@@ -261,8 +269,13 @@ func (m *Manager) DragStart(name string) {
 	if _, ok := m.wins[name]; !ok {
 		return
 	}
+	m.syncBounds()
 	d := &drag{name: name, start: map[string]Rect{}}
-	if name == Leader && m.layout == "classic" {
+	// A layout's own window (the player in Classic, Media Player 12, the Pod, the
+	// Cover Stage) takes the windows docked to it along, the way Winamp's main
+	// window does. Before, only Classic's player did, so side windows snapped to
+	// Media Player 12 were left behind as soon as it moved.
+	if name == Main[m.layout] {
 		d.group = m.dockedTo(name)
 	} else {
 		d.group = []string{name}
@@ -271,6 +284,24 @@ func (m *Manager) DragStart(name string) {
 		d.start[n] = m.wins[n].r
 	}
 	m.drag = d
+}
+
+// syncBounds reads every shown window's real place from the host. Caller holds mu.
+func (m *Manager) syncBounds() {
+	br, ok := m.host.(BoundsReader)
+	if !ok {
+		return
+	}
+	for _, n := range m.order {
+		w := m.wins[n]
+		if !m.visible(n) || w.shaded {
+			continue
+		}
+		if r, ok := br.Bounds(n); ok && r.W > 0 && r.H > 0 {
+			w.r = r
+			w.fullH = r.H
+		}
+	}
 }
 
 // DragMove moves the dragged window by (dx, dy) from where the drag began,
