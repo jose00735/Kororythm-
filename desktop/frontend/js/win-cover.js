@@ -1,7 +1,7 @@
 // Cover Stage layout: a borderless window shaped like a phone running the same
 // cover flow as the Android app — the queue on one strip that glides with a
 // spring, side covers turned towards the middle.
-import { el, fmt, iconButton, slider, contextMenu } from "./ui.js";
+import { el, fmt, artUrl, iconButton, slider, contextMenu } from "./ui.js";
 import { cmd, winOp } from "./bridge.js";
 import { icon } from "./icons.js";
 import { dragBy } from "./ui.js";
@@ -70,7 +70,7 @@ export function coverWindow(root) {
       c = el("div", { class: "ph-cover", "data-id": t.id },
         el("div", { class: "ph-cover-face" }, el("span", { class: "art-ph", html: icon.note })),
         el("div", { class: "ph-cover-refl" }));
-      const img = el("img", { src: `/api/art/${t.id}`, alt: "", draggable: "false" });
+      const img = el("img", { src: artUrl(t.id, 300), alt: "", decoding: "async", draggable: "false" });
       img.onerror = () => img.remove();
       c.querySelector(".ph-cover-face").append(img);
       const r = img.cloneNode();
@@ -199,11 +199,11 @@ export function coverWindow(root) {
         title.textContent = t?.title || "Nothing playing";
         artist.textContent = t ? [t.artist, t.album].filter(Boolean).join(" · ") : "Pick something in the library";
         backdrop.replaceChildren();
-        if (t?.hasArt) { const img = el("img", { src: `/api/art/${t.id}`, alt: "" }); img.onerror = () => img.remove(); backdrop.append(img); }
+        if (t?.hasArt) { const img = el("img", { src: artUrl(t.id, 96), alt: "" }); img.onerror = () => img.remove(); backdrop.append(img); }
       }
       upnext.replaceChildren(...s.queue.slice(s.cur + 1, s.cur + 9).map((q, k) => el("button", {
         class: "ph-next-item", title: `${q.title} — ${q.artist}`, onclick: () => cmd("playAt", { i: s.cur + 1 + k }),
-      }, el("span", { class: "ph-next-art" }, (() => { const i = el("img", { src: `/api/art/${q.id}`, alt: "" }); i.onerror = () => i.remove(); return i; })()),
+      }, el("span", { class: "ph-next-art" }, (() => { const i = el("img", { src: artUrl(q.id, 40), alt: "" }); i.onerror = () => i.remove(); return i; })()),
         el("span", { class: "ph-next-t" }, q.title))));
     },
     tick(t) { tick = { ...t, at: Date.now() }; },

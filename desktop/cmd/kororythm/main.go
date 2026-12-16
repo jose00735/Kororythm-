@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/jose00735/kororythm/desktop/frontend"
 	"github.com/jose00735/kororythm/desktop/internal/app"
@@ -31,6 +32,12 @@ var titles = map[string]string{
 // Each layout's own window gets a taskbar button; the side windows don't.
 var onTaskbar = map[string]bool{"player": true, "pod": true, "cover": true, "wmp12": true}
 
+// nativeFrame windows are moved by Windows itself (a real system drag) and keep
+// a resizable frame, so Windows 11 Snap works on them: drag to an edge or a
+// corner, Win+arrow keys, Win+Z. Media Player 12 is an ordinary Windows window,
+// so it behaves like one; the Winamp windows keep their own magnetic docking.
+var nativeFrame = map[string]bool{"wmp12": true}
+
 // Windows drawn as objects need a see-through background.
 var transparent = map[string]bool{"pod": true, "cover": true, "wmp12": true}
 
@@ -48,12 +55,38 @@ func (h *host) get(n string) *application.WebviewWindow {
 
 func (h *host) SetBounds(n string, r winmgr.Rect) {
 	if w := h.get(n); w != nil {
+		if nativeFrame[n] && w.IsMaximised() {
+			return // Windows owns its place while maximised
+		}
 		old := w.Bounds()
+		if old.Width == r.W && old.Height == r.H && old.Width > 0 {
+			// Only moving (a drag): keep the page's size exactly as it is.
+			if old.X == r.X && old.Y == r.Y {
+				return
+			}
+			if application.InvokeSyncWithResult(func() bool { return moveOnly(w, r) }) {
+				return
+			}
+		}
 		w.SetBounds(application.Rect{X: r.X, Y: r.Y, Width: r.W, Height: r.H})
 		if old.Width != r.W || old.Height != r.H {
 			applyShape(n, w)
 		}
 	}
+}
+
+// Bounds is where a window really is (Windows itself can move one: Win+arrows,
+// a monitor or scale change), so a drag starts from the truth.
+func (h *host) Bounds(n string) (winmgr.Rect, bool) {
+	w := h.get(n)
+	if w == nil || !w.IsVisible() || w.IsMinimised() {
+		return winmgr.Rect{}, false
+	}
+	b := w.Bounds()
+	if b.Width <= 0 || b.Height <= 0 {
+		return winmgr.Rect{}, false
+	}
+	return winmgr.Rect{X: b.X, Y: b.Y, W: b.Width, H: b.Height}, true
 }
 func (h *host) Show(n string) {
 	if w := h.get(n); w != nil {
@@ -140,17 +173,20 @@ func main() {
 			bg = application.BackgroundTypeTransparent
 		}
 		w := wapp.Window.NewWithOptions(application.WebviewWindowOptions{
-			BackgroundType:   bg,
-			Name:             name,
-			Title:            titles[name],
-			URL:              "/index.html?w=" + name,
-			Width:            r.W,
-			Height:           r.H,
-			X:                r.X,
-			Y:                r.Y,
-			InitialPosition:  application.WindowXY,
-			Frameless:        true,
-			DisableResize:    true,
+			BackgroundType:  bg,
+			Name:            name,
+			Title:           titles[name],
+			URL:             "/index.html?w=" + name,
+			Width:           r.W,
+			Height:          r.H,
+			X:               r.X,
+			Y:               r.Y,
+			InitialPosition: application.WindowXY,
+			Frameless:       true,
+			// Without a resizable frame (WS_THICKFRAME) Windows will not snap a window.
+			DisableResize:    !nativeFrame[name],
+			MinWidth:         map[bool]int{true: 720}[nativeFrame[name]],
+			MinHeight:        map[bool]int{true: 480}[nativeFrame[name]],
 			Hidden:           true,
 			AlwaysOnTop:      top,
 			BackgroundColour: application.NewRGB(4, 6, 11),
@@ -165,6 +201,31 @@ func main() {
 		if onTaskbar[name] {
 			w.RegisterHook(events.Common.WindowRestore, func(*application.WindowEvent) { core.Win.ApplyAll() })
 			w.RegisterHook(events.Common.WindowUnMinimise, func(*application.WindowEvent) { core.Win.ApplyAll() })
+		}
+		if nativeFrame[name] {
+			// Tell the window manager where Windows put it (drag, Snap,
+			// maximise), and save once it has settled.
+			var settle *time.Timer
+			var smu sync.Mutex
+			placed := func(*application.WindowEvent) {
+				go func() {
+					if w.IsMinimised() {
+						return
+					}
+					b := w.Bounds()
+					if !core.Win.Moved(n, winmgr.Rect{X: b.X, Y: b.Y, W: b.Width, H: b.Height}) {
+						return
+					}
+					smu.Lock()
+					if settle != nil {
+						settle.Stop()
+					}
+					settle = time.AfterFunc(600*time.Millisecond, core.Win.Persist)
+					smu.Unlock()
+				}()
+			}
+			w.OnWindowEvent(events.Common.WindowDidMove, placed)
+			w.OnWindowEvent(events.Common.WindowDidResize, placed)
 		}
 		if classicGroup[name] {
 			w.OnWindowEvent(events.Common.WindowFocus, func(*application.WindowEvent) {
@@ -214,6 +275,11 @@ func main() {
 				CanChooseDirectories(true).
 				CanChooseFiles(false).
 				PromptForSingleSelection()
+		},
+		ToggleMaximise: func(name string) {
+			if w := h.get(name); w != nil && nativeFrame[name] {
+				w.ToggleMaximise()
+			}
 		},
 		AlwaysTop: func(on bool) {
 			for _, w := range h.wins {

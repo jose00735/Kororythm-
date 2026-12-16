@@ -63,7 +63,15 @@ func (a *App) Handler(ui fs.FS) http.Handler {
 		writeJSON(w, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("GET /api/art/{id}", func(w http.ResponseWriter, r *http.Request) {
-		b, mime, ok := a.Lib.Art(r.PathValue("id"))
+		id := r.PathValue("id")
+		var b []byte
+		var mime string
+		var ok bool
+		if sz, err := strconv.Atoi(r.URL.Query().Get("s")); err == nil && sz > 0 {
+			b, mime, ok = a.thumbs.Thumb(id, sz, a.Lib.Art) // small copy for lists and grids
+		} else {
+			b, mime, ok = a.Lib.Art(id)
+		}
 		if !ok {
 			http.NotFound(w, r)
 			return
@@ -378,6 +386,10 @@ func (a *App) win(w http.ResponseWriter, r *http.Request) {
 		a.Win.SetOpen(c.Name, !a.Win.IsOpen(c.Name))
 	case "resize":
 		a.Win.Resize(c.Name, c.W, c.H)
+	case "maximize":
+		if a.Hooks.ToggleMaximise != nil {
+			a.Hooks.ToggleMaximise(c.Name)
+		}
 	case "minimize":
 		if a.Hooks.Minimize != nil {
 			a.Hooks.Minimize()

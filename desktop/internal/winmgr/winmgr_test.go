@@ -116,3 +116,74 @@ type shownHost struct {
 
 func (s *shownHost) Show(n string) { s.shown[n] = true }
 func (s *shownHost) Hide(n string) { s.shown[n] = false }
+
+// realHost also reports where windows really are, like the Wails host.
+type realHost struct {
+	fakeHost
+	real map[string]Rect
+}
+
+func (r *realHost) Bounds(n string) (Rect, bool) { b, ok := r.real[n]; return b, ok }
+
+func TestMediaPlayerTakesDockedWindowsAlong(t *testing.T) {
+	h := &fakeHost{b: map[string]Rect{}}
+	m := New(h, map[string]State{
+		"wmp12":   {Rect: Rect{100, 100, 1000, 700}},
+		"library": {Rect: Rect{1100, 100, 400, 700}, Open: true}, // docked on its right
+	})
+	m.SetScreens([]Rect{{0, 0, 2560, 1400}})
+	m.SetLayout("wmp12")
+	m.DragStart("wmp12")
+	m.DragMove(60, 40)
+	m.DragEnd()
+	if r, _ := m.Bounds("library"); r.X != 1160 || r.Y != 140 {
+		t.Fatalf("library at %v, want it moved with Media Player 12 to (1160,140)", r)
+	}
+}
+
+func TestMediaPlayerSnapsToScreenEdge(t *testing.T) {
+	h := &fakeHost{b: map[string]Rect{}}
+	m := New(h, map[string]State{"wmp12": {Rect: Rect{100, 100, 1000, 700}}})
+	m.SetScreens([]Rect{{0, 0, 1920, 1040}})
+	m.SetLayout("wmp12")
+	m.DragStart("wmp12")
+	m.DragMove(-93, 0) // to x=7: within reach of the left edge
+	if r, _ := m.Bounds("wmp12"); r.X != 0 {
+		t.Fatalf("wmp12 at x=%d, want it snapped to 0", r.X)
+	}
+}
+
+func TestDragStartsFromRealPlace(t *testing.T) {
+	h := &realHost{fakeHost: fakeHost{b: map[string]Rect{}}, real: map[string]Rect{}}
+	m := New(h, map[string]State{"wmp12": {Rect: Rect{100, 100, 1000, 700}}})
+	m.SetScreens([]Rect{{0, 0, 1920, 1040}})
+	m.SetLayout("wmp12")
+	h.real["wmp12"] = Rect{400, 300, 1000, 700} // Windows moved it (Win+arrow)
+	m.DragStart("wmp12")
+	m.DragMove(10, 0)
+	if r, _ := m.Bounds("wmp12"); r.X != 410 || r.Y != 300 {
+		t.Fatalf("wmp12 at %v, want the drag to start from its real place (410,300)", r)
+	}
+}
+
+func TestSystemMoveTakesDockedWindowsAlong(t *testing.T) {
+	h := &fakeHost{b: map[string]Rect{}}
+	m := New(h, map[string]State{
+		"wmp12":   {Rect: Rect{100, 100, 1000, 700}},
+		"library": {Rect: Rect{1100, 100, 400, 700}, Open: true},
+	})
+	m.SetLayout("wmp12")
+	if !m.Moved("wmp12", Rect{130, 120, 1000, 700}) { // dragged by Windows
+		t.Fatal("move not recorded")
+	}
+	if r, _ := m.Bounds("library"); r.X != 1130 || r.Y != 120 {
+		t.Fatalf("library at %v, want it moved along to (1130,120)", r)
+	}
+	m.Moved("wmp12", Rect{0, 0, 960, 1040}) // snapped to the left half: size changed
+	if r, _ := m.Bounds("library"); r.X != 1130 {
+		t.Fatalf("library followed a snap to %v; it should stay put", r)
+	}
+	if r, _ := m.Bounds("wmp12"); r != (Rect{0, 0, 960, 1040}) {
+		t.Fatalf("wmp12 recorded at %v", r)
+	}
+}

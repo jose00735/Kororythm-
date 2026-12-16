@@ -23,7 +23,7 @@ import (
 )
 
 // Version is shown in the About box and the installer.
-var Version = "2.5.1"
+var Version = "2.5.3"
 
 // Windows of the Classic layout, with their default places.
 var Windows = map[string]winmgr.State{
@@ -47,6 +47,8 @@ type Hooks struct {
 	Minimize   func()
 	PickFolder func() (string, error)
 	AlwaysTop  func(bool)
+	// ToggleMaximise maximises or restores a window with a Windows frame (Media Player 12).
+	ToggleMaximise func(name string)
 }
 
 // App is the running player.
@@ -70,6 +72,7 @@ type App struct {
 	an      analysis
 	lyr     *lyrics.Store
 	lrc     *lyrics.Client
+	thumbs  *thumbCache
 }
 
 // New opens the library and settings in dir and starts the audio device.
@@ -78,7 +81,7 @@ func New(dir string, host winmgr.Host) (*App, error) {
 	lib := library.Open(filepath.Join(dir, "library.json"))
 	// No folder is picked for you: a new setup starts empty and you add your own in Settings.
 	eng := audio.NewEngine()
-	a := &App{Lib: lib, Eng: eng, Set: set, Hub: NewHub(), stop: make(chan struct{})}
+	a := &App{Lib: lib, Eng: eng, Set: set, Hub: NewHub(), stop: make(chan struct{}), thumbs: newThumbCache()}
 	a.Player = player.New(lib, eng, set)
 	a.lyr, a.lrc = lyrics.OpenStore(lyricsFile(dir)), lyrics.NewClient()
 	eng.SetInfo(func(id string) (float64, float64, bool) {

@@ -1,6 +1,9 @@
-import { el, fmt, textButton, iconButton, titleBar, resizeGrip, contextMenu, slider, ask } from "./ui.js";
+import { el, fmt, artUrl, textButton, iconButton, titleBar, resizeGrip, contextMenu, slider, ask } from "./ui.js";
 import { api, cmd, winOp } from "./bridge.js";
 import { icon } from "./icons.js";
+
+// Size each cover box is drawn at (CSS px), for the small copies the server makes.
+const ART_PX = { "art sm": 36, "art lg": 192, "art xl": 132 };
 
 const SECTIONS = [
   ["artists", "Artists"], ["albums", "Albums"], ["songs", "Songs"], ["playlists", "Playlists"], ["genres", "Genres"], ["decades", "Decades"],
@@ -70,7 +73,7 @@ export function createBrowser({ main, crumbs, onSection = () => {} }) {
   const art = (id, cls = "art") => {
     const box = el("span", { class: cls });
     if (id) {
-      const img = el("img", { src: `/api/art/${id}`, alt: "", loading: "lazy", draggable: "false" });
+      const img = el("img", { src: artUrl(id, ART_PX[cls] || 192), alt: "", loading: "lazy", decoding: "async", draggable: "false" });
       img.onerror = () => img.remove();
       box.append(img);
     }
@@ -88,10 +91,33 @@ export function createBrowser({ main, crumbs, onSection = () => {} }) {
     crumbs.append(el("span", { class: "crumb-title" }, title));
   }
 
-  async function show() {
+  // show() can be asked for again while a view is still loading (a scan or a sync
+  // changes the song count many times a second). Each view clears main and then
+  // appends after its await, so overlapping calls used to stack one album wall on
+  // top of another, all full-size covers, until the window held gigabytes. Now one
+  // render runs at a time and asks made meanwhile fold into one more render.
+  let rendering = null, again = false, againKeep = true;
+  function show(keepScroll = false) {
+    if (rendering) { again = true; againKeep = againKeep && keepScroll; return rendering; }
+    rendering = (async () => {
+      let keep = keepScroll;
+      try {
+        do {
+          again = false; againKeep = true;
+          try { await render(keep); } catch (e) { console.warn("library", e); }
+          keep = againKeep;
+        } while (again);
+      } finally { rendering = null; }
+    })();
+    return rendering;
+  }
+
+  async function render(keepScroll) {
+    const top = main.scrollTop;
     renderNav();
     main.replaceChildren();
     main.scrollTop = 0;
+    if (keepScroll) requestAnimationFrame(() => { main.scrollTop = top; });
     if (query) { renderCrumbs(`Search: “${query}”`); return songsView(await api(`lib/songs?q=${encodeURIComponent(query)}`), `Search: ${query}`); }
     if (stack.length) { const top = stack[stack.length - 1]; renderCrumbs(top.title); return top.load(); }
     const title = { artists: "Artists", albums: "Albums", songs: "All songs", playlists: "Playlists", genres: "Genres", decades: "Decades", settings: "Settings" }[section];
@@ -308,7 +334,20 @@ export function createBrowser({ main, crumbs, onSection = () => {} }) {
     setTimeout(() => t.remove(), 2200);
   }
 
-  let lastSongs = -1;
+  let lastSongs = -1, dirty = false, settle = 0;
+  // New songs redraw the view once the scan or sync has been quiet for a moment,
+  // and not at all while the window is hidden (it redraws when it shows again).
+  function songsChanged() {
+    clearTimeout(settle);
+    settle = setTimeout(() => {
+      if (st?.scanning) return songsChanged();
+      if (document.hidden) { dirty = true; return; }
+      lastSongs = st.songs; show(true);
+    }, 1500);
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && dirty) { dirty = false; lastSongs = st?.songs; show(true); }
+  });
   return {
     go(sec) { section = sec; stack = []; query = ""; show(); },
     search(q) { query = q; show(); },
@@ -316,7 +355,8 @@ export function createBrowser({ main, crumbs, onSection = () => {} }) {
       const first = !st;
       const prev = st;
       st = s;
-      if (first || s.songs !== lastSongs || (section === "settings" && (prev?.skin !== s.skin || prev?.layout !== s.layout))) { lastSongs = s.songs; show(); }
+      if (first || (section === "settings" && (prev?.skin !== s.skin || prev?.layout !== s.layout))) { lastSongs = s.songs; show(); }
+      else if (s.songs !== lastSongs) songsChanged();
       const playingId = s.track?.id;
       main.querySelectorAll(".song").forEach((r) => r.classList.toggle("cur", r.dataset.id === playingId));
     },

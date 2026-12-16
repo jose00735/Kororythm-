@@ -24,6 +24,14 @@ type Host interface {
 	Hide(name string)
 }
 
+// BoundsReader is a Host that can say where a window really is. Windows itself
+// can move a window behind the manager's back (Win+arrow keys, a monitor or
+// scale change, maximising); a drag then has to start from the real place, or
+// the window jumps and snaps against edges it is not at.
+type BoundsReader interface {
+	Bounds(name string) (Rect, bool)
+}
+
 // Snap is how close (in pixels) an edge has to come before it snaps.
 const Snap = 12
 
@@ -261,8 +269,13 @@ func (m *Manager) DragStart(name string) {
 	if _, ok := m.wins[name]; !ok {
 		return
 	}
+	m.syncBounds()
 	d := &drag{name: name, start: map[string]Rect{}}
-	if name == Leader && m.layout == "classic" {
+	// A layout's own window (the player in Classic, Media Player 12, the Pod, the
+	// Cover Stage) takes the windows docked to it along, the way Winamp's main
+	// window does. Before, only Classic's player did, so side windows snapped to
+	// Media Player 12 were left behind as soon as it moved.
+	if name == Main[m.layout] {
 		d.group = m.dockedTo(name)
 	} else {
 		d.group = []string{name}
@@ -271,6 +284,24 @@ func (m *Manager) DragStart(name string) {
 		d.start[n] = m.wins[n].r
 	}
 	m.drag = d
+}
+
+// syncBounds reads every shown window's real place from the host. Caller holds mu.
+func (m *Manager) syncBounds() {
+	br, ok := m.host.(BoundsReader)
+	if !ok {
+		return
+	}
+	for _, n := range m.order {
+		w := m.wins[n]
+		if !m.visible(n) || w.shaded {
+			continue
+		}
+		if r, ok := br.Bounds(n); ok && r.W > 0 && r.H > 0 {
+			w.r = r
+			w.fullH = r.H
+		}
+	}
 }
 
 // DragMove moves the dragged window by (dx, dy) from where the drag began,
@@ -354,6 +385,45 @@ func abs(v int) int {
 	}
 	return v
 }
+
+// Moved records a place Windows gave a window by itself: a system drag, Snap
+// (an edge, Win+arrow keys, Snap Layouts), maximising. Media Player 12 is moved
+// that way so that Windows 11 can snap it. A plain move takes the windows docked
+// to it along; a change of size (snapped to half the screen, maximised) leaves
+// them where they are. It returns whether anything changed.
+func (m *Manager) Moved(name string, r Rect) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	w, ok := m.wins[name]
+	if !ok || w.shaded || r.W <= 0 || r.H <= 0 || w.r == r {
+		return false
+	}
+	if m.drag != nil && m.drag.name == name {
+		return false // our own drag: DragMove already placed it
+	}
+	old := w.r
+	var followers []string
+	if name == Main[m.layout] && r.W == old.W && r.H == old.H {
+		for _, n := range m.dockedTo(name) {
+			if n != name {
+				followers = append(followers, n)
+			}
+		}
+	}
+	w.r = r
+	w.fullH = r.H
+	dx, dy := r.X-old.X, r.Y-old.Y
+	for _, n := range followers {
+		f := m.wins[n]
+		f.r.X += dx
+		f.r.Y += dy
+		m.host.SetBounds(n, f.r)
+	}
+	return true
+}
+
+// Persist saves the places now (after Moved, once a move has settled).
+func (m *Manager) Persist() { m.mu.Lock(); m.persist(); m.mu.Unlock() }
 
 // Resize changes a window's size (the playlist and library can grow).
 func (m *Manager) Resize(name string, w, h int) {
