@@ -23,7 +23,7 @@ import (
 )
 
 // Version is shown in the About box and the installer.
-var Version = "2.5.2"
+var Version = "2.5.3"
 
 // Windows of the Classic layout, with their default places.
 var Windows = map[string]winmgr.State{
@@ -47,6 +47,8 @@ type Hooks struct {
 	Minimize   func()
 	PickFolder func() (string, error)
 	AlwaysTop  func(bool)
+	// ToggleMaximise maximises or restores a window with a Windows frame (Media Player 12).
+	ToggleMaximise func(name string)
 }
 
 // App is the running player.

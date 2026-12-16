@@ -165,3 +165,25 @@ func TestDragStartsFromRealPlace(t *testing.T) {
 		t.Fatalf("wmp12 at %v, want the drag to start from its real place (410,300)", r)
 	}
 }
+
+func TestSystemMoveTakesDockedWindowsAlong(t *testing.T) {
+	h := &fakeHost{b: map[string]Rect{}}
+	m := New(h, map[string]State{
+		"wmp12":   {Rect: Rect{100, 100, 1000, 700}},
+		"library": {Rect: Rect{1100, 100, 400, 700}, Open: true},
+	})
+	m.SetLayout("wmp12")
+	if !m.Moved("wmp12", Rect{130, 120, 1000, 700}) { // dragged by Windows
+		t.Fatal("move not recorded")
+	}
+	if r, _ := m.Bounds("library"); r.X != 1130 || r.Y != 120 {
+		t.Fatalf("library at %v, want it moved along to (1130,120)", r)
+	}
+	m.Moved("wmp12", Rect{0, 0, 960, 1040}) // snapped to the left half: size changed
+	if r, _ := m.Bounds("library"); r.X != 1130 {
+		t.Fatalf("library followed a snap to %v; it should stay put", r)
+	}
+	if r, _ := m.Bounds("wmp12"); r != (Rect{0, 0, 960, 1040}) {
+		t.Fatalf("wmp12 recorded at %v", r)
+	}
+}

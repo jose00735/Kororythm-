@@ -386,6 +386,10 @@ func (a *App) win(w http.ResponseWriter, r *http.Request) {
 		a.Win.SetOpen(c.Name, !a.Win.IsOpen(c.Name))
 	case "resize":
 		a.Win.Resize(c.Name, c.W, c.H)
+	case "maximize":
+		if a.Hooks.ToggleMaximise != nil {
+			a.Hooks.ToggleMaximise(c.Name)
+		}
 	case "minimize":
 		if a.Hooks.Minimize != nil {
 			a.Hooks.Minimize()

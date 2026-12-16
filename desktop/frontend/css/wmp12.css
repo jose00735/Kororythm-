@@ -236,3 +236,8 @@ body:has(.w-wmp12) .ctx-sep { background: #e0e0e0; margin: 3px 2px 3px 26px; }
 .w-wmp12.now:not(.idle) .wm-npinfo { bottom: 98px; }
 .w-wmp12.now:not(.idle) .wm-now[data-viz="battery"] .wm-npinfo { bottom: 102px; }
 .w-wmp12.now:not(.idle) .wm-now[data-viz="battery"] .wm-npart { bottom: 98px; }
+
+/* The caption and the address row are the window's title bar: Windows itself
+   drags the window from them (and so can snap it). Their buttons stay buttons. */
+.wm-caption, .wm-address { --wails-draggable: drag; }
+.wm-caption button, .wm-address button, .wm-address input, .wm-crumbs, .wm-crumbs * { --wails-draggable: no-drag; }

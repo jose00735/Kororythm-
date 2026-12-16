@@ -218,21 +218,15 @@ export function wmp12Window(root) {
     el("span", { class: "wm-title" }, "Kororythm"),
     el("span", { class: "spacer" }),
     capBtns);
-  dragBy(caption);
-  let restore = null;
-  function toggleMax() {
-    setTimeout(() => setCapGlyph(capMax, restore ? "restore" : "max"), 50);
-    if (restore) {
-      winOp("resize", { w: restore.w, h: restore.h });
-      move(restore.x - screenX, restore.y - screenY);
-      restore = null;
-    } else {
-      restore = { x: screenX, y: screenY, w: innerWidth, h: innerHeight };
-      move(screen.availLeft - screenX, screen.availTop - screenY);
-      winOp("resize", { w: screen.availWidth, h: screen.availHeight });
-    }
-  }
-  const move = (dx, dy) => { winOp("dragStart"); winOp("dragMove", { dx, dy }); winOp("dragEnd"); };
+  // Inside the app the caption and the address row are a real Windows title bar
+  // (--wails-draggable in wmp12.css): Windows moves the window itself, so Windows
+  // 11 Snap works — drag to an edge or a corner, Win+arrow keys, Win+Z — and
+  // Maximise is Windows' own. In a plain browser (developer server) the page drags it.
+  dragBy(caption, "", { native: true });
+  function toggleMax() { winOp("maximize"); }
+  const maxed = () => innerWidth >= screen.availWidth - 2 && innerHeight >= screen.availHeight - 2;
+  addEventListener("resize", () => setCapGlyph(capMax, maxed() ? "restore" : "max"));
+  caption.addEventListener("dblclick", (e) => { if (!e.target.closest("button")) toggleMax(); });
 
   // ---- address row (glass): back/forward, breadcrumb, Play/Sync/Lyrics tabs ----
   const back = el("button", { class: "wm-nav back", title: "Back", "aria-label": "Back", onclick: () => goBack() });
@@ -251,7 +245,7 @@ export function wmp12Window(root) {
   }
   let paneHidden = false;
   const address = el("div", { class: "wm-address" }, el("div", { class: "wm-backfwd" }, back, fwd), crumbBar, tabs);
-  dragBy(address);
+  dragBy(address, "", { native: true });
 
   // ---- command bar ----
   let searchT = 0;

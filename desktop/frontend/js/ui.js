@@ -240,11 +240,12 @@ export function ask(message, { input = false, value = "", ok = "OK", danger = fa
 }
 
 /** Lets an element drag the whole window (snapping is done in Go). */
-export function dragBy(handle, skip = "") {
+export function dragBy(handle, skip = "", { native = false } = {}) {
   let start = null, raf = 0, pending = null;
   const end = () => { if (start) { start = null; winOp("dragEnd"); } };
   handle.addEventListener("pointerdown", (e) => {
     if (e.target.closest("button, input, .slider" + (skip ? ", " + skip : "")) || e.button !== 0) return;
+    if (native && window._wails) return; // inside the app Windows drags it (--wails-draggable)
     start = { x: e.screenX, y: e.screenY };
     handle.setPointerCapture(e.pointerId);
     winOp("dragStart");

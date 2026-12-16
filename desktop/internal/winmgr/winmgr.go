@@ -386,6 +386,45 @@ func abs(v int) int {
 	return v
 }
 
+// Moved records a place Windows gave a window by itself: a system drag, Snap
+// (an edge, Win+arrow keys, Snap Layouts), maximising. Media Player 12 is moved
+// that way so that Windows 11 can snap it. A plain move takes the windows docked
+// to it along; a change of size (snapped to half the screen, maximised) leaves
+// them where they are. It returns whether anything changed.
+func (m *Manager) Moved(name string, r Rect) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	w, ok := m.wins[name]
+	if !ok || w.shaded || r.W <= 0 || r.H <= 0 || w.r == r {
+		return false
+	}
+	if m.drag != nil && m.drag.name == name {
+		return false // our own drag: DragMove already placed it
+	}
+	old := w.r
+	var followers []string
+	if name == Main[m.layout] && r.W == old.W && r.H == old.H {
+		for _, n := range m.dockedTo(name) {
+			if n != name {
+				followers = append(followers, n)
+			}
+		}
+	}
+	w.r = r
+	w.fullH = r.H
+	dx, dy := r.X-old.X, r.Y-old.Y
+	for _, n := range followers {
+		f := m.wins[n]
+		f.r.X += dx
+		f.r.Y += dy
+		m.host.SetBounds(n, f.r)
+	}
+	return true
+}
+
+// Persist saves the places now (after Moved, once a move has settled).
+func (m *Manager) Persist() { m.mu.Lock(); m.persist(); m.mu.Unlock() }
+
 // Resize changes a window's size (the playlist and library can grow).
 func (m *Manager) Resize(name string, w, h int) {
 	m.mu.Lock()
