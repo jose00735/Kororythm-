@@ -7,6 +7,7 @@
 package winmgr
 
 import (
+	"math"
 	"sort"
 	"sync"
 )
@@ -64,6 +65,7 @@ var Main = map[string]string{"classic": "player", "pod": "pod", "cover": "cover"
 type Manager struct {
 	mu     sync.Mutex
 	layout string
+	scale  float64 // pixels per unit of Snap and ShadeHeight
 	wins   map[string]*win
 	order  []string
 	screen []Rect // work areas of the monitors
@@ -88,7 +90,7 @@ type State struct {
 
 // New makes a manager with the given windows' default places.
 func New(host Host, defaults map[string]State) *Manager {
-	m := &Manager{wins: map[string]*win{}, host: host, layout: "classic"}
+	m := &Manager{wins: map[string]*win{}, host: host, layout: "classic", scale: 1}
 	for name, s := range defaults {
 		m.wins[name] = &win{r: s.Rect, fullH: max(s.FullH, s.H), open: s.Open, shaded: s.Shaded}
 		m.order = append(m.order, name)
@@ -102,6 +104,37 @@ func (m *Manager) OnSaved(f func(map[string]State)) { m.mu.Lock(); m.saved = f; 
 
 // SetScreens gives the monitors' work areas (desktop minus taskbar).
 func (m *Manager) SetScreens(work []Rect) { m.mu.Lock(); m.screen = work; m.mu.Unlock() }
+
+// SetScale says how many pixels the places' unit of 1 is on this screen. Windows
+// counts in device-independent pixels (1); the Linux shell in the screen's own, so
+// that docked windows touch exactly at fractional scales.
+func (m *Manager) SetScale(s float64) { m.mu.Lock(); m.scale = s; m.mu.Unlock() }
+
+func (m *Manager) px(v int) int { return int(math.Round(float64(v) * m.scale)) }
+
+// Scaled is r on a screen k times as dense. Edges are rounded, not sizes, so what touched still does.
+func (r Rect) Scaled(k float64) Rect {
+	f := func(v int) int { return int(math.Round(float64(v) * k)) }
+	x, y := f(r.X), f(r.Y)
+	return Rect{x, y, f(r.right()) - x, f(r.bottom()) - y}
+}
+
+// Rescale moves everything to a new scale (another monitor, or the setting changed).
+func (m *Manager) Rescale(s float64, work []Rect) {
+	m.mu.Lock()
+	if s > 0 && s != m.scale {
+		k := s / m.scale
+		m.scale = s
+		for _, w := range m.wins {
+			w.r, w.fullH = w.r.Scaled(k), int(math.Round(float64(w.fullH)*k))
+		}
+	}
+	if len(work) > 0 {
+		m.screen = work
+	}
+	m.mu.Unlock()
+	m.ApplyAll()
+}
 
 // Restore applies saved places, keeping each window on a visible screen.
 func (m *Manager) Restore(saved map[string]State) {
@@ -127,13 +160,13 @@ func (m *Manager) keepOnScreen(w *win) {
 		return
 	}
 	for _, s := range m.screen {
-		if w.r.X+40 < s.right() && w.r.right()-40 > s.X && w.r.Y >= s.Y-4 && w.r.Y+ShadeHeight <= s.bottom() {
+		if w.r.X+40 < s.right() && w.r.right()-40 > s.X && w.r.Y >= s.Y-4 && w.r.Y+m.px(ShadeHeight) <= s.bottom() {
 			return
 		}
 	}
 	s := m.screen[0]
 	w.r.X = min(max(w.r.X, s.X), s.right()-w.r.W)
-	w.r.Y = min(max(w.r.Y, s.Y), s.bottom()-ShadeHeight)
+	w.r.Y = min(max(w.r.Y, s.Y), s.bottom()-m.px(ShadeHeight))
 }
 
 // Bounds returns a window's place.
@@ -338,6 +371,7 @@ func (m *Manager) snap(r Rect, group []string) (int, int) {
 	for _, n := range group {
 		moving[n] = true
 	}
+	Snap := m.px(Snap)
 	bestX, bestY := Snap+1, Snap+1
 	try := func(best *int, want, have int) {
 		if d := want - have; abs(d) < abs(*best) {
@@ -433,7 +467,7 @@ func (m *Manager) Resize(name string, w, h int) {
 	if !ok || win.shaded {
 		return
 	}
-	win.r.W, win.r.H, win.fullH = max(w, 200), max(h, 80), max(h, 80)
+	win.r.W, win.r.H, win.fullH = max(w, m.px(200)), max(h, m.px(80)), max(h, m.px(80))
 	m.host.SetBounds(name, win.r)
 	m.persist()
 }
@@ -458,7 +492,7 @@ func (m *Manager) Shade(name string) bool {
 		w.r.H = w.fullH
 	} else {
 		w.fullH = w.r.H
-		w.r.H = ShadeHeight
+		w.r.H = m.px(ShadeHeight)
 	}
 	w.shaded = !w.shaded
 	delta := w.r.H - old

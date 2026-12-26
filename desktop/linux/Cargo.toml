@@ -1,0 +1,22 @@
+[package]
+name = "kororythm"
+version = "2.6.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Kororythm's windows on Linux, drawn by Servo"
+
+[dependencies]
+# webgl: Media Player 12's Battery
+servo = { version = "0.9.0", features = ["webgl"] }
+winit = { version = "0.30", features = ["x11"] }
+euclid = "0.22"
+url = "2"
+rustls = { version = "0.23", features = ["aws-lc-rs"] }
+serde_json = "1"
+x11rb = { version = "0.13", features = ["shape"] }
+ksni = { version = "0.3", features = ["blocking"] }
+libc = "0.2"
+
+[profile.release]
+debug = false
+panic = "abort"

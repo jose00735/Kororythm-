@@ -4,7 +4,7 @@
 // resource names, the way its skin did: 4153 is the transport group, 4157 the
 // colour map that says which pixel belongs to which button, and so on.
 import { el, fmt, artUrl, contextMenu, ask, dragBy } from "./ui.js";
-import { cmd, winOp, api } from "./bridge.js";
+import { cmd, winOp, SHELL, api } from "./bridge.js";
 import { icon, parrot } from "./icons.js";
 import { createBrowser } from "./win-library.js";
 import { batteryEngine, PRESETS } from "./battery.js";
@@ -69,6 +69,17 @@ function buttonGroup({ w, h, normal, hover, down, map, buttons, cls = "" }) {
       mc.getContext("2d").putImageData(mask, 0, 0);
       const m = `url("${mc.toDataURL()}")`;
       const layer = (pic, kind) => el("div", { class: `wm-layer ${kind}`, style: `background-image:${url(pic)};-webkit-mask-image:${m};mask-image:${m}` });
+      if (SHELL) { // Servo has no masks: cut the pictures out beforehand
+        for (const [pic, kind] of [[hover, "hov"], [down, "dn"]]) load(pic).then((i) => {
+          const cut = document.createElement("canvas");
+          cut.width = i.naturalWidth; cut.height = i.naturalHeight;
+          const k = cut.getContext("2d");
+          k.drawImage(i, 0, 0);
+          k.globalCompositeOperation = "destination-in";
+          k.drawImage(mc, 0, 0, cut.width, cut.height);
+          parts[key][kind].style.backgroundImage = `url("${cut.toDataURL()}")`;
+        }).catch(() => {});
+      }
       const part = { ...b, hov: layer(hover, "hov"), dn: layer(down, "dn"), glyph: el("div", { class: "wm-glyph" }), glyphName: null };
       const sx = w / c.width, sy = h / c.height;
       part.cx = ((x0 + x1 + 1) / 2) * sx; part.cy = ((y0 + y1 + 1) / 2) * sy;
@@ -482,9 +493,15 @@ export function wmp12Window(root) {
           ? `Kororythm is using the images in ${s.dir}.`
           : "This layout draws Windows Media Player 12 with the player's own images, taken from your Windows 7 with Kororythm SkinLab. Kororythm doesn't include Microsoft's images."),
         s.found ? null : el("ol", {},
-          el("li", {}, "Mount your Windows 7 disk so it has a drive letter."),
-          el("li", {}, "Run Kororythm SkinLab and press “Run every step”."),
-          el("li", {}, "Come back here: Kororythm looks in Documents\\Kororythm SkinLab by itself.")),
+          ...(SHELL ? [
+            "On Windows, run Kororythm SkinLab with your Windows 7 disk and press “Run every step”.",
+            "Here, open that Windows disk in the file manager so it is mounted.",
+            "Press “Look again”: Kororythm finds Documents\\Kororythm SkinLab on it and copies the images.",
+          ] : [
+            "Mount your Windows 7 disk so it has a drive letter.",
+            "Run Kororythm SkinLab and press “Run every step”.",
+            "Come back here: Kororythm looks in Documents\\Kororythm SkinLab by itself.",
+          ]).map((t) => el("li", {}, t))),
         s.found || !s.looked?.length ? null : el("div", { class: "wm-pn-looked" }, `Looked in: ${s.looked.join(" · ")}`),
         el("div", { class: "wm-pn-row" },
           el("button", { class: "wm-pbtn", onclick: () => api("wmp12/folder", { pick: true }).then(() => location.reload()) }, "Choose the SkinLab folder…"),
@@ -544,7 +561,10 @@ export function wmp12Window(root) {
   }
 
   const client = el("div", { class: "wm-client", style: `--libbg:${url("LIBRARY_BACKGROUND7_PNG", 1)}` }, commandBar, body, transBar);
-  root.append(el("div", { class: "wm-frame" }, caption, address, client, packNote, el("div", { class: "wm-grip", title: "Resize" })));
+  // On Linux the title bar, its buttons and the borders are the desktop's own: with
+  // KoroUITalgias' Windows 7 those are Aero. The glass below them still moves the window.
+  if (SHELL) root.classList.add("native");
+  root.append(el("div", { class: "wm-frame" }, SHELL ? null : caption, address, client, packNote, SHELL ? null : el("div", { class: "wm-grip", title: "Resize" })));
   for (const n of ["5350", "5351", "5352", "5353", "COMMAND_BAR_BG_PNG", "BASKET_CB_BG_PNG", "LBG_TOP_PNG", "BASKET_BG_BOTTOM_PNG", "BASKET_TITLE_SEPARATOR_PNG", "5321"]) root.style.setProperty(`--i-${n}`, url(n));
   // keep the capsule (and so every button on it) on whole screen pixels
   new ResizeObserver(() => {
@@ -552,7 +572,7 @@ export function wmp12Window(root) {
     const x = capsule.getBoundingClientRect().left;
     capsule.style.transform = `translateX(${snap(x) - x}px)`;
   }).observe(transBar);
-  setupGrip(root.querySelector(".wm-grip"));
+  if (!SHELL) setupGrip(root.querySelector(".wm-grip"));
   renderTree(); renderTabs(); renderCrumbs("albums");
   showPackInfo(false);
   // Windows turns the blur on as the window first shows: look again shortly after.

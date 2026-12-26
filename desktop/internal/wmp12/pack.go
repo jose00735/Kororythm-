@@ -45,6 +45,9 @@ func Candidates(custom string) []string {
 	if custom != "" {
 		out = append(out, custom)
 	}
+	if own := Own(); own != "" {
+		out = append(out, own)
+	}
 	if home, err := os.UserHomeDir(); err == nil {
 		out = append(out,
 			filepath.Join(home, "Documents", "Kororythm SkinLab"),
@@ -73,6 +76,13 @@ func Find(custom string) (*Pack, Status) {
 				break
 			}
 		}
+	}
+	if lab := onDisk(); lab != "" {
+		own := Own()
+		if err := Adopt(lab, own); err != nil {
+			own = lab // no room for a copy: use it where it is
+		}
+		return &Pack{Dir: own, cache: map[string][]byte{}}, Status{Found: true, Dir: own, Aero: HasAero(own)}
 	}
 	return nil, Status{Looked: looked}
 }

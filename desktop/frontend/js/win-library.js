@@ -283,12 +283,18 @@ export function createBrowser({ main, crumbs, onSection = () => {} }) {
     const xfLabel = el("span", { class: "xf-label" }, st?.crossfadeMs ? `${st.crossfadeMs / 1000} s` : "Off (gapless)");
     xf.addEventListener("pointerup", () => setTimeout(show, 150));
     const about = await api("about").catch(() => ({ version: "" }));
+    const desk = await api("look").catch(() => ({ desktop: "" }));
 
-    main.append(
+    main.append(...[
       el("section", { class: "set" }, el("h3", { class: "lib-h" }, "Music folders"),
         el("p", { class: "muted" }, "Kororythm watches these folders and adds new FLAC and MP3 files on its own."),
         list, el("div", { class: "set-row" }, add, textButton("RESCAN", "Read every folder again", () => api("lib/scan", {}))), manual),
       phoneSection(),
+      desk.desktop ? el("section", { class: "set" }, el("h3", { class: "lib-h" }, "Desktop"),
+        el("label", { class: "set-row check" },
+          el("input", { type: "checkbox", checked: desk.follow, onchange: (e) => api("look", { follow: e.target.checked }) }),
+          "Follow the desktop's look"),
+        el("p", { class: "muted" }, `The desktop wears ${desk.desktop}. The layout and skin you pick here are remembered for it, and change when KoroUITalgias changes the desktop.`)) : null,
       el("section", { class: "set" }, el("h3", { class: "lib-h" }, "Layout"),
         el("div", { class: "skins" }, LAYOUTS.map(([id, name, blurb]) => el("button", {
           class: `skin-card ${st?.layout === id ? "on" : ""}`, "aria-pressed": String(st?.layout === id),
@@ -306,9 +312,9 @@ export function createBrowser({ main, crumbs, onSection = () => {} }) {
           el("input", { type: "checkbox", checked: !!st?.alwaysOnTop, onchange: (e) => cmd("alwaysTop", { on: e.target.checked }) }),
           "Keep Kororythm's windows above other windows")),
       el("section", { class: "set" }, el("h3", { class: "lib-h" }, "About"),
-        el("p", { class: "muted" }, `Kororythm for Windows ${about.version} · GPL-3.0`),
+        el("p", { class: "muted" }, `Kororythm for ${about.os === "linux" ? "Linux" : "Windows"} ${about.version} · GPL-3.0`),
         el("div", { class: "set-row" }, textButton("HELP & WHAT'S NEW", "Where everything is (F1)", () => winOp("open", { name: "help" }), "accent"))),
-    );
+    ].filter(Boolean));
   }
 
   // Phone: pair and sync from Settings too (the Sync window does the work and the animation).

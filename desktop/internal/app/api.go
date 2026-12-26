@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"math"
 	"net/http"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -188,6 +189,7 @@ func (a *App) Handler(ui fs.FS) http.Handler {
 	a.djRoutes(mux)
 	a.lyricsRoutes(mux)
 	a.wmpRoutes(mux)
+	a.lookRoutes(mux)
 	a.recordRoutes(mux)
 	mux.HandleFunc("GET /api/sync", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.syncState()) })
 	mux.HandleFunc("POST /api/sync/{op}", func(w http.ResponseWriter, r *http.Request) {
@@ -220,7 +222,7 @@ func (a *App) Handler(ui fs.FS) http.Handler {
 		writeJSON(w, st)
 	})
 	mux.HandleFunc("GET /api/about", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, map[string]string{"version": Version})
+		writeJSON(w, map[string]string{"version": Version, "os": runtime.GOOS})
 	})
 	if ui != nil {
 		mux.Handle("/", http.FileServerFS(ui))
@@ -322,12 +324,12 @@ func (a *App) Do(c Command) error {
 		if !validSkin(c.Name) {
 			return fmt.Errorf("unknown skin %q", c.Name)
 		}
-		p.SetLook(func(d *settings.Data) { d.Skin = c.Name })
+		p.SetLook(func(d *settings.Data) { d.Skin = c.Name; a.rememberLook(d) })
 	case "layout":
 		if _, ok := winmgr.Layouts[c.Name]; !ok {
 			return fmt.Errorf("unknown layout %q", c.Name)
 		}
-		p.SetLook(func(d *settings.Data) { d.Layout = c.Name })
+		p.SetLook(func(d *settings.Data) { d.Layout = c.Name; a.rememberLook(d) })
 		a.Win.SetLayout(c.Name)
 	case "alwaysTop":
 		p.SetLook(func(d *settings.Data) { d.AlwaysTop = c.On })
@@ -366,10 +368,17 @@ func (a *App) win(w http.ResponseWriter, r *http.Request) {
 	switch c.Op {
 	case "dragStart":
 		a.Win.DragStart(c.Name)
+		if a.Hooks.Drag != nil {
+			a.Hooks.Drag(c.Name)
+		}
 	case "dragMove":
-		a.Win.DragMove(c.DX, c.DY)
+		if a.Hooks.Drag == nil {
+			a.Win.DragMove(c.DX, c.DY)
+		}
 	case "dragEnd":
-		a.Win.DragEnd()
+		if a.Hooks.Drag == nil {
+			a.Win.DragEnd()
+		}
 	case "shade":
 		a.Win.Shade(c.Name)
 	case "open":
@@ -385,7 +394,17 @@ func (a *App) win(w http.ResponseWriter, r *http.Request) {
 	case "toggle":
 		a.Win.SetOpen(c.Name, !a.Win.IsOpen(c.Name))
 	case "resize":
-		a.Win.Resize(c.Name, c.W, c.H)
+		if a.Hooks.DragResize == nil {
+			a.Win.Resize(c.Name, c.W, c.H)
+		}
+	case "resizeStart":
+		if a.Hooks.DragResize != nil {
+			a.Hooks.DragResize(c.Name)
+		}
+	case "systemMove":
+		if a.Hooks.SystemMove != nil {
+			a.Hooks.SystemMove(c.Name)
+		}
 	case "maximize":
 		if a.Hooks.ToggleMaximise != nil {
 			a.Hooks.ToggleMaximise(c.Name)

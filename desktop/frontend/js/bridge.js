@@ -1,5 +1,5 @@
 // Talks to the Go side. Commands go over fetch (served by Wails' asset handler in
-// the Windows app, or by the developer server). Live events come over a Wails
+// the Windows app, by the core itself in the Linux app, or by the developer server). Live events come over a Wails
 // stream in the app, or Server-Sent Events in a browser.
 
 export async function api(path, body) {
@@ -16,7 +16,10 @@ export async function api(path, body) {
 export const cmd = (op, args = {}) => api("cmd", { op, ...args }).catch((e) => console.warn(op, e));
 export const winOp = (op, args = {}) => api("win", { op, name: WIN, ...args }).catch(() => {});
 
-export const WIN = new URLSearchParams(location.search).get("w") || "player";
+const params = new URLSearchParams(location.search);
+export const WIN = params.get("w") || "player";
+/** "linux" inside the Linux app, whose shell follows the mouse while a window is moved or resized. */
+export const SHELL = params.get("shell") || "";
 
 const handlers = {};
 export function on(kind, fn) { (handlers[kind] ||= []).push(fn); }

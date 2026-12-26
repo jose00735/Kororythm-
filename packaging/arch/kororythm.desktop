@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Kororythm
+GenericName=Music Player
+GenericName[es]=Reproductor de música
+Comment=Your music, with skins, an equalizer and sync with your phone
+Comment[es]=Tu música, con apariencias, ecualizador y sincronización con el teléfono
+Exec=kororythm
+Icon=kororythm
+Categories=AudioVideo;Audio;Player;
+Keywords=music;player;mp3;flac;equalizer;música;
+StartupWMClass=kororythm

@@ -10,3 +10,6 @@ app/out/
 # Windows app
 desktop/bin/
 !desktop/build/
+
+# Arch package
+/dist/

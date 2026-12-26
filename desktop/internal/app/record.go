@@ -27,8 +27,8 @@ func recState() RecState {
 	return st
 }
 
-// ShowFile opens Explorer with the file selected (set by the Windows build).
-var ShowFile = func(path string) error { return fmt.Errorf("not on Windows") }
+// ShowFile opens Explorer with the file selected (set by the shell).
+var ShowFile = func(path string) error { return fmt.Errorf("no file manager here") }
 
 // recordRoutes: GET /api/rec, POST /api/rec {"on": true|false}. Recordings go to
 // Documents\Kororythm Logs; stopping shows the file in Explorer.

@@ -1,4 +1,4 @@
-import { el, fmt, iconButton, textButton, slider, marquee, titleBar } from "./ui.js";
+import { el, fmt, iconButton, textButton, slider, marquee, titleBar, dragBy } from "./ui.js";
 import { cmd, winOp, api } from "./bridge.js";
 import { icon } from "./icons.js";
 
@@ -34,14 +34,19 @@ export function playerWindow(root) {
   const shadeTime = el("span", { class: "sh-time" });
   const shadeTitle = marquee("sh-title");
 
+  const strip = el("div", { class: "shade-strip" },
+    shadeTime, shadeTitle,
+    iconButton("prev", "Previous", () => cmd("prev"), "mini"),
+    iconButton("play", "Play / pause", () => cmd("toggle"), "mini"),
+    iconButton("next", "Next", () => cmd("next"), "mini"),
+    iconButton("shade", "Unshade", () => winOp("shade"), "mini"),
+  );
+  dragBy(strip);
+  strip.addEventListener("dblclick", (e) => { if (!e.target.closest("button")) winOp("shade"); });
+
   root.append(
     titleBar("KORORYTHM"),
-    el("div", { class: "shade-strip" },
-      shadeTime, shadeTitle,
-      iconButton("prev", "Previous", () => cmd("prev"), "mini"),
-      iconButton("play", "Play / pause", () => cmd("toggle"), "mini"),
-      iconButton("next", "Next", () => cmd("next"), "mini"),
-    ),
+    strip,
     el("div", { class: "body player-body" },
       el("div", { class: "lcd" },
         el("div", { class: "lcd-top" }, status, time),

@@ -1,10 +1,11 @@
 // Package settings keeps Kororythm's preferences and window places between runs,
-// in %APPDATA%\Kororythm\settings.json.
+// in %APPDATA%\Kororythm\settings.json, or ~/.config/Kororythm on Linux.
 package settings
 
 import (
 	"encoding/json"
 	"github.com/jose00735/kororythm/desktop/internal/dj"
+	"maps"
 	"os"
 	"path/filepath"
 	"sync"
@@ -23,6 +24,12 @@ type Win struct {
 	Shaded bool `json:"shaded,omitempty"`
 }
 
+// Look is a layout with a skin.
+type Look struct {
+	Layout string `json:"layout"`
+	Skin   string `json:"skin"`
+}
+
 // Data is everything saved.
 type Data struct {
 	Volume      float64         `json:"volume"`
@@ -39,6 +46,12 @@ type Data struct {
 	// WmpPack is the Kororythm SkinLab folder the Media Player 12 layout reads its
 	// images from, when it isn't the usual Documents\Kororythm SkinLab.
 	WmpPack string `json:"wmpPack,omitempty"`
+	// Scale is the screen scale that Windows (the places) were saved at; 0 is 1.
+	Scale float64 `json:"scale,omitempty"`
+	// IgnoreDesktop stops following the desktop's look (KoroUITalgias, on Linux). Looks is
+	// what you picked under each one, by its name.
+	IgnoreDesktop bool            `json:"ignoreDesktop,omitempty"`
+	Looks         map[string]Look `json:"looks,omitempty"`
 }
 
 // Store loads and saves Data.
@@ -75,6 +88,7 @@ func (s *Store) Get() Data {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d := s.d
+	d.Looks = maps.Clone(s.d.Looks)
 	d.Windows = make(map[string]Win, len(s.d.Windows))
 	for k, v := range s.d.Windows {
 		d.Windows[k] = v

@@ -24,8 +24,8 @@ body[data-skin="neon"] {
   --metal: none;
   --row-hi: rgba(0, 229, 255, 0.10);
   --row-cur: rgba(255, 106, 0, 0.14);
-  --font: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace;
-  --font-lcd: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace;
+  --font: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Hack", "Noto Sans Symbols 2", monospace;
+  --font-lcd: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Hack", "Noto Sans Symbols 2", monospace;
   --spacing: 0.08em;
   --radius: 6px;
 }
@@ -56,8 +56,8 @@ body[data-skin="hifi"] {
            linear-gradient(180deg, #d2d6db, #bcc1c7 55%, #a9afb6);
   --row-hi: rgba(18, 122, 91, 0.12);
   --row-cur: rgba(215, 70, 26, 0.14);
-  --font: "Segoe UI", "DejaVu Sans", sans-serif;
-  --font-lcd: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace;
+  --font: "Segoe UI", "DejaVu Sans", "Hack", "Noto Sans Symbols 2", sans-serif;
+  --font-lcd: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Hack", "Noto Sans Symbols 2", monospace;
   --spacing: 0.02em;
   --radius: 5px;
 }
@@ -87,8 +87,8 @@ body[data-skin="pod"] {
   --metal: linear-gradient(180deg, #f8f9fa, #ebedf0 55%, #dde1e5);
   --row-hi: rgba(30, 111, 224, 0.10);
   --row-cur: rgba(30, 111, 224, 0.16);
-  --font: "Segoe UI", "DejaVu Sans", sans-serif;
-  --font-lcd: "Segoe UI", "DejaVu Sans", sans-serif;
+  --font: "Segoe UI", "DejaVu Sans", "Hack", "Noto Sans Symbols 2", sans-serif;
+  --font-lcd: "Segoe UI", "DejaVu Sans", "Hack", "Noto Sans Symbols 2", sans-serif;
   --spacing: 0;
   --radius: 8px;
 }
@@ -120,8 +120,8 @@ body[data-skin="chrome"] {
            linear-gradient(180deg, #c5cad0, #a3aab2 55%, #8a929b);
   --row-hi: rgba(24, 78, 116, 0.14);
   --row-cur: rgba(217, 72, 15, 0.16);
-  --font: "Segoe UI", "DejaVu Sans", sans-serif;
-  --font-lcd: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace;
+  --font: "Segoe UI", "DejaVu Sans", "Hack", "Noto Sans Symbols 2", sans-serif;
+  --font-lcd: "Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Hack", "Noto Sans Symbols 2", monospace;
   --spacing: 0.02em;
   --radius: 5px;
 }

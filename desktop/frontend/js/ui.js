@@ -1,5 +1,5 @@
 import { icon, parrot } from "./icons.js";
-import { winOp, WIN, api } from "./bridge.js";
+import { winOp, WIN, SHELL, api } from "./bridge.js";
 
 const cmdLayout = (name) => api("cmd", { op: "layout", name });
 
@@ -165,6 +165,7 @@ export function resizeGrip() {
     e.preventDefault();
     start = { x: e.screenX, y: e.screenY, w: window.innerWidth, h: window.innerHeight };
     g.setPointerCapture(e.pointerId);
+    if (SHELL) { start = null; winOp("resizeStart"); }
   });
   g.addEventListener("pointermove", (e) => {
     if (!start) return;
@@ -242,16 +243,22 @@ export function ask(message, { input = false, value = "", ok = "OK", danger = fa
 /** Lets an element drag the whole window (snapping is done in Go). */
 export function dragBy(handle, skip = "", { native = false } = {}) {
   let start = null, raf = 0, pending = null;
-  const end = () => { if (start) { start = null; winOp("dragEnd"); } };
+  const end = () => { if (start) { start = null; if (!(native && SHELL)) winOp("dragEnd"); } };
   handle.addEventListener("pointerdown", (e) => {
     if (e.target.closest("button, input, .slider" + (skip ? ", " + skip : "")) || e.button !== 0) return;
     if (native && window._wails) return; // inside the app Windows drags it (--wails-draggable)
     start = { x: e.screenX, y: e.screenY };
+    if (native && SHELL) return; // see below: only once it moves, so a double-click stays one
     handle.setPointerCapture(e.pointerId);
     winOp("dragStart");
   });
   handle.addEventListener("pointermove", (e) => {
     if (!start) return;
+    if (native && SHELL) {
+      if (e.buttons === 0) start = null;
+      else if (Math.hypot(e.screenX - start.x, e.screenY - start.y) > 3) { start = null; winOp("systemMove"); }
+      return;
+    }
     if (e.buttons === 0) return end(); // the button came up where we didn't hear it
     pending = { dx: Math.round(e.screenX - start.x), dy: Math.round(e.screenY - start.y) };
     if (!raf) raf = requestAnimationFrame(() => { raf = 0; winOp("dragMove", pending); });

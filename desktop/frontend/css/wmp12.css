@@ -5,7 +5,7 @@
 .w-wmp12 { background: transparent; }
 .wm-frame {
   position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: 7px;
-  font: 12px/1.35 "Segoe UI", "DejaVu Sans", sans-serif; color: #1e395b; letter-spacing: 0;
+  font: 12px/1.35 "Segoe UI", "DejaVu Sans", "Hack", "Noto Sans Symbols 2", sans-serif; color: #1e395b; letter-spacing: 0;
   /* Windows 7 Aero glass ("Sky"), with the soft diagonal streaks */
   background:
     linear-gradient(115deg, rgba(255,255,255,0) 30%, rgba(255,255,255,0.16) 34%, rgba(255,255,255,0) 40%, rgba(255,255,255,0) 60%, rgba(255,255,255,0.12) 64%, rgba(255,255,255,0) 70%),
@@ -14,6 +14,11 @@
   box-shadow: inset 0 0 0 1px rgba(255,255,255,0.55);
 }
 .wm-frame button { font: inherit; }
+
+/* inside a frame of the desktop's own (Linux) */
+.native .wm-frame { border: 0; border-radius: 0; box-shadow: none; }
+.native .wm-dd { display: inline-block; vertical-align: middle; margin-top: 4px; } /* Servo puts an empty inline box at the top */
+.native .wm-client { margin: 0; border-width: 1px 0 0; }
 
 /* caption */
 .wm-caption { flex: 0 0 auto; height: 28px; display: flex; align-items: flex-start; padding-left: 8px; touch-action: none; }

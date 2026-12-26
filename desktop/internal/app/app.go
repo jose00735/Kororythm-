@@ -23,7 +23,7 @@ import (
 )
 
 // Version is shown in the About box and the installer.
-var Version = "2.5.3"
+var Version = "2.6.0"
 
 // Windows of the Classic layout, with their default places.
 var Windows = map[string]winmgr.State{
@@ -49,6 +49,12 @@ type Hooks struct {
 	AlwaysTop  func(bool)
 	// ToggleMaximise maximises or restores a window with a Windows frame (Media Player 12).
 	ToggleMaximise func(name string)
+	// Drag and DragResize follow the mouse in the shell instead of in the page (Linux:
+	// a page there sees the pointer relative to a window that is moving). SystemMove
+	// hands the window to the desktop's window manager.
+	Drag       func(name string)
+	DragResize func(name string)
+	SystemMove func(name string)
 }
 
 // App is the running player.
@@ -73,6 +79,7 @@ type App struct {
 	lyr     *lyrics.Store
 	lrc     *lyrics.Client
 	thumbs  *thumbCache
+	desk    desk
 }
 
 // New opens the library and settings in dir and starts the audio device.

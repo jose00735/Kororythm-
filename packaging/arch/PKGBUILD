@@ -1,0 +1,52 @@
+# Arch package for Kororythm. Build it with ../../make-arch-package.sh, from the last commit of this folder.
+pkgname=kororythm
+pkgver=2.6.0
+pkgrel=1
+pkgdesc='Music player with skins, docking windows, an equalizer and sync with the phone app'
+arch=(x86_64)
+url='https://github.com/jose00735/Kororythm-'
+license=(GPL-3.0-or-later)
+depends=(ffmpeg yt-dlp deno pulse-native-provider xorg-xwayland fontconfig freetype2 libpng bzip2 brotli zlib expat
+         glibc libgcc libstdc++ libglvnd dbus ttf-hack noto-fonts hicolor-icon-theme)
+makedepends=(cargo clang lld go git)
+optdepends=('korouitalgias: the player changes its look with the desktop'
+            'xdg-desktop-portal: choose folders with a window'
+            'android-tools: sync with a phone over the USB cable')
+# Link-time optimisation breaks the C parts of Servo.
+options=(!lto !debug)
+source=("kororythm::git+file://$(realpath "$startdir/../..")")
+sha256sums=(SKIP)
+
+# Go's libraries come from your own ~/go when they are there already, like cargo's from ~/.cargo.
+_go() { env CGO_ENABLED=0 "$@"; }
+
+prepare() {
+  cd kororythm/desktop
+  # Only what this player needs: "go mod download" would also fetch the Windows version's large libraries.
+  _go go list -deps -test ./cmd/kororythm-core ./internal/... > /dev/null
+  cd linux
+  cargo fetch --locked --target x86_64-unknown-linux-gnu
+}
+build() {
+  cd kororythm/desktop
+  _go GOPROXY=off go build -trimpath -ldflags '-s -w' -o "$srcdir/kororythm-core" ./cmd/kororythm-core
+  cd linux
+  # No folder names of the computer that built it.
+  export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$srcdir=/build --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
+  CARGO_TARGET_DIR="${KORORYTHM_TARGET:-$srcdir/target}" cargo build --release --frozen
+}
+check() {
+  cd kororythm/desktop
+  _go GOPROXY=off go test ./internal/...
+}
+package() {
+  local to="$pkgdir/usr/lib/kororythm"
+  install -Dm755 "${KORORYTHM_TARGET:-$srcdir/target}/release/kororythm" "$to/kororythm"
+  install -m755 kororythm-core "$to/kororythm-core"
+  install -d "$pkgdir/usr/bin"
+  ln -s ../lib/kororythm/kororythm "$pkgdir/usr/bin/kororythm"
+  cd kororythm
+  install -Dm644 packaging/arch/kororythm.desktop "$pkgdir/usr/share/applications/kororythm.desktop"
+  install -Dm644 desktop/build/appicon.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/kororythm.svg"
+  install -Dm644 -t "$pkgdir/usr/share/doc/kororythm" README.md NOTICE.md
+}

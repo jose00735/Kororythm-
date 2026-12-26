@@ -1,16 +1,17 @@
-//go:build windows
+//go:build windows || linux
 
 package audio
 
 import (
 	"encoding/binary"
 	"math"
+	"os"
 	"time"
 
 	"github.com/ebitengine/oto/v3"
 )
 
-// otoOutput plays through the Windows default device (shared-mode WASAPI).
+// otoOutput plays through the default device: shared-mode WASAPI on Windows, PipeWire or PulseAudio on Linux.
 type otoOutput struct {
 	ctx    *oto.Context
 	player *oto.Player
@@ -36,11 +37,15 @@ func (o *otoReader) Read(p []byte) (int, error) {
 
 // OpenOutput starts the device and keeps pulling from e.
 func OpenOutput(e *Engine) (Output, error) {
+	if os.Getenv("KORORYTHM_SILENT") != "" {
+		return openClock(e), nil // for tests
+	}
 	ctx, ready, err := oto.NewContext(&oto.NewContextOptions{
-		SampleRate:   OutRate,
-		ChannelCount: 2,
-		Format:       oto.FormatFloat32LE,
-		BufferSize:   60 * time.Millisecond,
+		SampleRate:      OutRate,
+		ChannelCount:    2,
+		Format:          oto.FormatFloat32LE,
+		BufferSize:      60 * time.Millisecond,
+		ApplicationName: "Kororythm",
 	})
 	if err != nil {
 		return nil, err

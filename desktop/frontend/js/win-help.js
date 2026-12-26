@@ -22,8 +22,9 @@ const TOPICS = [
 ];
 
 const WHATS_NEW = {
-  version: "2.5",
+  version: "2.6",
   items: [
+    ["Kororythm for Linux (2.6.0)", "The same windows, skins and docking on Arch Linux. With KoroUITalgias the player follows the desktop: Media Player 12 with the desktop's own Aero frame on Windows 7, the Pod on Cupertino Surf. What you pick instead is remembered for each look; turn it off in Library ▸ Settings. On every system, the player's shaded strip can now be dragged, and opens again with a double-click or its button.", "OPEN SETTINGS", open("library")],
     ["Windows 11 Snap (2.5.3)", "The Media Player 12 window is now a real Windows window: drag it by its title bar to a screen edge or corner to snap it, use Win+arrow keys or Win+Z, and Maximise is Windows' own. Windows you dock beside it still travel with it when you move it.", "TRY IT", layout("wmp12")],
     ["Lighter and steadier (2.5.2)", "The album grid no longer piles up copies of itself while songs arrive (it could take gigabytes of memory), and covers in lists are loaded small. In Media Player 12, the controls float over Now Playing on see-through glass and fade when the mouse rests, moving the window no longer restarts Battery, windows snapped to it move with it, and Next always changes the song. The Pod's MENU and ⏮ ⏭ ⏯ work again.", "TRY IT", layout("wmp12")],
     ["Problem recorder (2.5.1)", "Sync window ▸ RECORD: make the problem happen, then STOP. Everything the sync did (each request, how fast its bytes moved, which transfer stalled) goes to a file in Documents\\Kororythm Logs, and Explorer opens on it, ready to send. The phone has the same button on its Sync screen.", "OPEN SYNC", open("sync")],

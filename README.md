@@ -17,6 +17,15 @@ An Android music player for FLAC and MP3 with a classic Winamp layout, two skins
 
 Built with Kotlin, Jetpack Compose and AndroidX Media3. Design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## Kororythm for Arch Linux (2.6) — `desktop/linux/`
+
+The Windows version's player and pages in windows drawn by [Servo](https://servo.org), with media keys, a tray icon, and sound through PipeWire or PulseAudio.
+
+- **Install:** `./make-arch-package.sh --install` builds the package from the last commit and installs it. Remove it with `sudo pacman -R kororythm`; your music, settings and playlists stay.
+- **Follows the desktop:** with [KoroUITalgias](https://github.com/jose00735/KoroUITalgias), Windows 7 brings the Media Player 12 layout inside the desktop's own Aero frame, and Cupertino Surf the Pod (Chrome Deck colours when dark). What you choose instead is remembered for each look. To keep one look always: Library ▸ Settings ▸ *Follow the desktop's look*.
+- **Media Player 12's pictures** are Microsoft's and are not included. If a disk with your Windows and its `Documents\Kororythm SkinLab` folder is mounted, Kororythm copies the ones it needs from there.
+- **Develop:** in `desktop/`, `go build -o bin/kororythm-core ./cmd/kororythm-core` (the player), `cargo build --release` in `linux/` (the windows), then `KORORYTHM_CORE=$PWD/bin/kororythm-core linux/target/release/kororythm`. `linux/test-session.sh` tries it in a separate, silent desktop.
+
 ## Kororythm for Windows (2.3) — `desktop/`
 
 A Windows version written in Go, with the same skins, equalizer and play queue as the phone app.

@@ -1,3 +1,4 @@
+import "./servo.js";
 import { connect, on, api, WIN } from "./bridge.js";
 import { playerWindow } from "./win-player.js";
 import { eqWindow } from "./win-eq.js";
