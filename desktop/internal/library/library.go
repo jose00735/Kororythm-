@@ -73,6 +73,8 @@ type Library struct {
 	scanning  bool
 	again     bool // a scan was asked for while one was running
 	saveT     *time.Timer
+	saving    sync.Mutex // held while the timer saves
+	closed    bool
 }
 
 type saved struct {
@@ -108,11 +110,25 @@ func (l *Library) changed() {
 	if l.saveT != nil {
 		l.saveT.Stop()
 	}
-	l.saveT = time.AfterFunc(time.Second, func() { _ = l.Save() })
+	l.saveT = time.AfterFunc(time.Second, func() {
+		l.saving.Lock()
+		defer l.saving.Unlock()
+		if !l.closed {
+			_ = l.Save()
+		}
+	})
 	l.mu.Unlock()
 	if f != nil {
 		f()
 	}
+}
+
+// Close saves what is waiting to be saved; later changes are not saved by themselves.
+func (l *Library) Close() error {
+	l.saving.Lock()
+	defer l.saving.Unlock()
+	l.closed = true
+	return l.Save()
 }
 
 // Save writes the catalogue atomically.

@@ -78,6 +78,7 @@ func TestSyncJourney(t *testing.T) {
 	copyFile(t, fixture("a.flac"), filepath.Join(music, "Grid Pilots", "a.flac"))
 	copyFile(t, fixture("t.mp3"), filepath.Join(music, "t.mp3"))
 	lib := library.Open(filepath.Join(tmp, "library.json"))
+	t.Cleanup(func() { lib.Close() }) // or it saves into a folder that is being deleted
 	lib.SetFolders([]string{music})
 	lib.Scan()
 	if lib.Count() != 2 {

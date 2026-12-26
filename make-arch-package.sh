@@ -7,6 +7,8 @@ case "${1:-}" in ""|--install) ;; *) sed -n '2,3s/^# //p' "$0"; exit 1 ;; esac
 [ -z "$(git status --porcelain)" ] || echo "Note: changes that are not committed are not in the package."
 export PKGDEST="$PWD/dist" BUILDDIR="${BUILDDIR:-$PWD/dist/build}"
 export SRCDEST="$BUILDDIR/sources"
+# Kept between builds, so that only the first one takes minutes.
+export KORORYTHM_TARGET="${KORORYTHM_TARGET:-$BUILDDIR/target}"
 mkdir -p "$PKGDEST" "$SRCDEST"
 (cd packaging/arch && makepkg -fsC)
 f="$(cd packaging/arch && makepkg --packagelist)"

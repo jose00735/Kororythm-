@@ -15,6 +15,7 @@ import (
 func TestRemote(t *testing.T) {
 	tmp := t.TempDir()
 	lib := library.Open(filepath.Join(tmp, "lib.json"))
+	t.Cleanup(func() { lib.Close() })
 	fake := &FakeRemote{}
 	srv, _ := New(Config{Dir: filepath.Join(tmp, "s"), Name: "TEST-PC", Library: lib, Addr: "127.0.0.1:0", Remote: fake})
 	srv.Start()
