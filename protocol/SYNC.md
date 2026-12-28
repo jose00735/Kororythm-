@@ -145,3 +145,8 @@ call needs the pairing token.
   The PC sends a `: ping` comment every 15 s. The phone treats 40 s of silence as a lost
   connection and reconnects.
 - Cover art comes from `GET /v1/art/{id}`.
+
+On Linux the same remote is also on the session bus, for programs of the same computer such as
+Korokmote: the interface `com.koro.Kororythm.Remote` at `org.mpris.MediaPlayer2.kororythm`,
+`/org/mpris/MediaPlayer2`, with `State`, `Playlists`, `Search(q)` and `Do(command)`. They take and
+return the JSON above. The property `Version` is 1.

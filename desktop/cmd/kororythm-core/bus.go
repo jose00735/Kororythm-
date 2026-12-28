@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -23,6 +24,8 @@ const (
 	busPath = dbus.ObjectPath("/org/mpris/MediaPlayer2")
 	ifRoot  = "org.mpris.MediaPlayer2"
 	ifPlay  = "org.mpris.MediaPlayer2.Player"
+	// What MPRIS lacks, for remote controls on this computer such as Korokmote (protocol/SYNC.md)
+	ifRemote = "com.koro.Kororythm.Remote"
 )
 
 // desktopBus is the session's D-Bus: media keys and Plasma's media controls (MPRIS),
@@ -79,6 +82,26 @@ func (m mprisPlayer) OpenUri(string) *dbus.Error {
 	return dbus.MakeFailedError(errors.New("add the song's folder to the library"))
 }
 
+// busRemote offers the phone remote's queue, search and playlists on the bus, as the same JSON.
+type busRemote struct{ core *app.App }
+
+func asJSON(v any) (string, *dbus.Error) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return "", dbus.MakeFailedError(err)
+	}
+	return string(b), nil
+}
+func (r busRemote) State() (string, *dbus.Error)          { return asJSON(r.core.RemoteState()) }
+func (r busRemote) Playlists() (string, *dbus.Error)      { return asJSON(r.core.RemotePlaylists()) }
+func (r busRemote) Search(q string) (string, *dbus.Error) { return asJSON(r.core.RemoteSearch(q)) }
+func (r busRemote) Do(command string) *dbus.Error {
+	if err := r.core.RemoteDo(json.RawMessage(command)); err != nil {
+		return dbus.MakeFailedError(err)
+	}
+	return nil
+}
+
 // serve answers media keys and tells the desktop what plays.
 func (b *desktopBus) serve(core *app.App, front, quit func()) {
 	if b.c == nil {
@@ -86,6 +109,8 @@ func (b *desktopBus) serve(core *app.App, front, quit func()) {
 	}
 	root, player := mprisRoot{front, quit}, mprisPlayer{core}
 	_ = b.c.Export(root, busPath, ifRoot)
+	remote := busRemote{core}
+	_ = b.c.Export(remote, busPath, ifRemote)
 	_ = b.c.ExportWithMap(player, map[string]string{"SeekBy": "Seek"}, busPath, ifPlay)
 
 	fixed := func(v any) *prop.Prop { return &prop.Prop{Value: v, Emit: prop.EmitConst} }
@@ -101,6 +126,7 @@ func (b *desktopBus) serve(core *app.App, front, quit func()) {
 			"CanQuit": fixed(true), "CanRaise": fixed(true), "HasTrackList": fixed(false), "Identity": fixed("Kororythm"),
 			"DesktopEntry": fixed("kororythm"), "SupportedUriSchemes": fixed([]string{}), "SupportedMimeTypes": fixed([]string{}),
 		},
+		ifRemote: {"Version": fixed(uint32(1))},
 		ifPlay: {
 			"PlaybackStatus": live("Stopped"), "Metadata": live(map[string]dbus.Variant{}), "Rate": fixed(1.0), "MinimumRate": fixed(1.0), "MaximumRate": fixed(1.0),
 			"Position":  {Value: int64(0), Emit: prop.EmitFalse},
@@ -129,6 +155,7 @@ func (b *desktopBus) serve(core *app.App, front, quit func()) {
 	_ = b.c.Export(introspect.NewIntrospectable(&introspect.Node{Name: string(busPath), Interfaces: []introspect.Interface{
 		introspect.IntrospectData, prop.IntrospectData,
 		{Name: ifRoot, Methods: introspect.Methods(root), Properties: props.Introspection(ifRoot)},
+		{Name: ifRemote, Methods: introspect.Methods(remote), Properties: props.Introspection(ifRemote)},
 		{Name: ifPlay, Properties: props.Introspection(ifPlay), Signals: []introspect.Signal{{Name: "Seeked", Args: []introspect.Arg{{Name: "Position", Type: "x"}}}},
 			Methods: []introspect.Method{{Name: "Next"}, {Name: "Previous"}, {Name: "Pause"}, {Name: "PlayPause"}, {Name: "Stop"}, {Name: "Play"},
 				{Name: "Seek", Args: []introspect.Arg{{Name: "Offset", Type: "x", Direction: "in"}}},
