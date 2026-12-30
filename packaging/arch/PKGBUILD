@@ -1,18 +1,17 @@
 # Arch package for Kororythm. Build it with ../../make-arch-package.sh, from the last commit of this folder.
 pkgname=kororythm
 pkgver=2.6.2
-pkgrel=1
+pkgrel=2
 pkgdesc='Music player with skins, docking windows, an equalizer and sync with the phone app'
 arch=(x86_64)
 url='https://github.com/jose00735/Kororythm-'
 license=(GPL-3.0-or-later)
-depends=(ffmpeg yt-dlp deno pulse-native-provider xorg-xwayland fontconfig freetype2 libpng bzip2 brotli zlib expat
+depends=(koroservo ffmpeg yt-dlp deno pulse-native-provider xorg-xwayland fontconfig freetype2 libpng bzip2 brotli zlib expat
          glibc libgcc libstdc++ libglvnd dbus ttf-hack noto-fonts hicolor-icon-theme)
-makedepends=(cargo clang lld go git)
+makedepends=(cargo go git)
 optdepends=('korouitalgias: the player changes its look with the desktop'
             'xdg-desktop-portal: choose folders with a window'
             'android-tools: sync with a phone over the USB cable')
-# Link-time optimisation breaks the C parts of Servo.
 options=(!lto !debug)
 source=("kororythm::git+file://$(realpath "$startdir/../..")")
 sha256sums=(SKIP)

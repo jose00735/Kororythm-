@@ -496,7 +496,6 @@ impl EventLoopWaker for Waker {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let events = EventLoop::<Event>::with_user_event().with_x11().build()?;
     let proxy = events.create_proxy();
     let core = core::Core::start(proxy.clone())?;

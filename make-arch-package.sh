@@ -10,7 +10,9 @@ export SRCDEST="$BUILDDIR/sources"
 # Kept between builds, so that only the first one takes minutes.
 export KORORYTHM_TARGET="${KORORYTHM_TARGET:-$BUILDDIR/target}"
 mkdir -p "$PKGDEST" "$SRCDEST"
-(cd packaging/arch && makepkg -fsC)
+# The engine of the window, shared with other programs: only built if this computer does not have it
+packaging/koroservo.sh
+(cd packaging/arch && makepkg -fsC${KOROSERVO_LIB:+d})
 f="$(cd packaging/arch && makepkg --packagelist)"
 [ -f "$f" ] || { echo "The package was not built" >&2; exit 1; }
 echo "Package: $f"
