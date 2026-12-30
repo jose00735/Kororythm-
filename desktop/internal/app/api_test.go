@@ -166,3 +166,38 @@ func TestRemoteOnlyPlayback(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 }
+
+// Closing the layout's own window ends Kororythm in every layout; closing another one does not.
+func TestCloseQuitsInEveryLayout(t *testing.T) {
+	a, err := New(t.TempDir(), nopHost{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	quit := make(chan struct{}, 1)
+	a.Hooks.Quit = func() { quit <- struct{}{} }
+	srv := httptest.NewServer(a.Handler(nil))
+	defer srv.Close()
+	closes := func(name string) bool {
+		r, err := http.Post(srv.URL+"/api/win", "application/json", strings.NewReader(`{"op":"close","name":"`+name+`"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Body.Close()
+		select {
+		case <-quit:
+			return true
+		case <-time.After(50 * time.Millisecond):
+			return false
+		}
+	}
+	for layout, main := range winmgr.Main {
+		a.Win.SetLayout(layout)
+		if closes("library") {
+			t.Errorf("%s: closing the library ended the player", layout)
+		}
+		if !closes(main) {
+			t.Errorf("%s: closing its window did not end the player", layout)
+		}
+	}
+}

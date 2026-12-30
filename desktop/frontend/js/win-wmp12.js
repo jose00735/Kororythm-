@@ -4,7 +4,7 @@
 // resource names, the way its skin did: 4153 is the transport group, 4157 the
 // colour map that says which pixel belongs to which button, and so on.
 import { el, fmt, artUrl, contextMenu, ask, dragBy } from "./ui.js";
-import { cmd, winOp, SHELL, api } from "./bridge.js";
+import { cmd, winOp, SHELL, api, on } from "./bridge.js";
 import { icon, parrot } from "./icons.js";
 import { createBrowser } from "./win-library.js";
 import { batteryEngine, PRESETS } from "./battery.js";
@@ -524,6 +524,30 @@ export function wmp12Window(root) {
     i.style.cssText = `width:${w}px;height:${h}px`;
     for (const [k, f] of [["n", 0], ["h", 1], ["p", 2]]) i.style.setProperty(`--g${k}`, `url("${img(`${g}-${f}`, 1)}")`);
   }
+  /** Draws the glass of the desktop's own title bar on below it: the same colour, and its streaks and light without a break. */
+  function carryOn(glass, full) {
+    const f = frameEl();
+    removeEventListener("focus", root.glassy); removeEventListener("blur", root.glassy);
+    root.classList.toggle("carried", !!glass);
+    if (!glass) { root.glassy = null; return; }
+    const { width, lean, rows } = glass.streaks, rgb = parseInt(glass.color.slice(1), 16), slant = Math.sqrt(1 + lean * lean);
+    // The lines lean, so the gradient runs at a right angle to them. It starts at the lower left corner of its box: a box
+    // of the right height, twice the pattern or more, makes that the corner of the window's frame.
+    const stops = rows.map(([at, grey, a]) => `rgba(${grey},${grey},${grey},${a}) ${(at / slant).toFixed(2)}px`).join(",");
+    const lines = `repeating-linear-gradient(${(Math.atan2(1, lean) * 180 / Math.PI).toFixed(3)}deg,${stops})`;
+    let front = document.hasFocus();
+    root.glassy = (e) => {
+      if (e?.type) front = e.type === "focus"; // document.hasFocus() comes too late in Servo, and it takes the window for the screen
+      else if (e) full = e.full;
+      const high = (2 * width - (full ? glass.titleMaximized * lean : glass.title * lean - glass.side)) / lean;
+      const alpha = (front ? glass.active : glass.inactive) + (full ? glass.maximized : 0), white = front ? 0.62 : 0.5;
+      f.style.setProperty("--carried", `${lines}, ` + (full ? "" : `linear-gradient(90deg, rgba(255,255,255,${white * 0.5}), rgba(255,255,255,${white * 0.42}) 6px, rgba(255,255,255,0) 34px), `)
+        + `linear-gradient(rgba(${rgb >> 16},${(rgb >> 8) & 255},${rgb & 255},${alpha}), rgba(${rgb >> 16},${(rgb >> 8) & 255},${rgb & 255},${alpha}))`);
+      f.style.setProperty("--carried-size", `6000px ${high.toFixed(2)}px, ${full ? "" : "34px 100%, "}100% 100%`);
+    };
+    root.glassy();
+    addEventListener("focus", root.glassy); addEventListener("blur", root.glassy);
+  }
   function applyFrame(s) {
     root.classList.toggle("glass", !!s.glass);
     if (s.aero && !aero) api("wmp12/aero").then((a) => {
@@ -563,7 +587,12 @@ export function wmp12Window(root) {
   const client = el("div", { class: "wm-client", style: `--libbg:${url("LIBRARY_BACKGROUND7_PNG", 1)}` }, commandBar, body, transBar);
   // On Linux the title bar, its buttons and the borders are the desktop's own: with
   // KoroUITalgias' Windows 7 those are Aero. The glass below them still moves the window.
-  if (SHELL) root.classList.add("native");
+  if (SHELL) {
+    root.classList.add("native");
+    const look = () => api("look/glass").then(({ glass, full }) => carryOn(glass, full)).catch(() => {});
+    look(); on("look", look);
+    on("full", (full) => root.glassy?.({ full }));
+  }
   root.append(el("div", { class: "wm-frame" }, SHELL ? null : caption, address, client, packNote, SHELL ? null : el("div", { class: "wm-grip", title: "Resize" })));
   for (const n of ["5350", "5351", "5352", "5353", "COMMAND_BAR_BG_PNG", "BASKET_CB_BG_PNG", "LBG_TOP_PNG", "BASKET_BG_BOTTOM_PNG", "BASKET_TITLE_SEPARATOR_PNG", "5321"]) root.style.setProperty(`--i-${n}`, url(n));
   // keep the capsule (and so every button on it) on whole screen pixels

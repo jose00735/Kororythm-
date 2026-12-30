@@ -12,6 +12,8 @@ import (
 type desk struct {
 	mu        sync.Mutex
 	key, name string
+	glass     func() json.RawMessage
+	full      bool
 }
 
 // What goes with each desktop until you pick something else there. Plain Plasma
@@ -29,6 +31,22 @@ func (a *App) deskNow() (key, name string) {
 	a.desk.mu.Lock()
 	defer a.desk.mu.Unlock()
 	return a.desk.key, a.desk.name
+}
+
+// DesktopGlass says where to ask what the glass of the desktop's window frames is made
+// of (nothing without any). Call it before serving pages.
+func (a *App) DesktopGlass(f func() json.RawMessage) { a.desk.glass = f }
+
+// Maximised tells the window with the desktop's own frame whether it fills the screen:
+// its page cannot see that by itself.
+func (a *App) Maximised(full bool) {
+	a.desk.mu.Lock()
+	changed := a.desk.full != full
+	a.desk.full = full
+	a.desk.mu.Unlock()
+	if changed {
+		a.Hub.Send("full", full)
+	}
 }
 
 // Desktop tells Kororythm the desktop's look changed (key "" when it has none).
@@ -105,6 +123,16 @@ func (a *App) Follow(on bool) {
 
 // lookRoutes: GET /api/look, POST /api/look {"follow": true|false}
 func (a *App) lookRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/look/glass", func(w http.ResponseWriter, r *http.Request) {
+		var g json.RawMessage
+		if a.desk.glass != nil {
+			g = a.desk.glass()
+		}
+		a.desk.mu.Lock()
+		full := a.desk.full
+		a.desk.mu.Unlock()
+		writeJSON(w, map[string]any{"glass": g, "full": full})
+	})
 	mux.HandleFunc("GET /api/look", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, a.lookState()) })
 	mux.HandleFunc("POST /api/look", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {

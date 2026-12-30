@@ -70,6 +70,19 @@ export function createBrowser({ main, crumbs, onSection = () => {} }) {
   let query = "";
   const renderNav = () => onSection(section, query);
 
+  // One click opens an album, a double-click plays it. The tile is gone after the first click, and the
+  // browser may not call it a double-click then: a second press soon after, in the same place, is one.
+  let opened = null, swallow = 0;
+  addEventListener("pointerdown", async (e) => {
+    const o = opened;
+    opened = null;
+    if (!o || e.button !== 0 || Date.now() - o.at > 500 || Math.hypot(e.clientX - o.x, e.clientY - o.y) > 8) return;
+    e.stopPropagation();
+    swallow = Date.now(); // the click must not press what the album's page has in that place
+    play(await api(`lib/songs?album=${encodeURIComponent(o.album.key)}`), 0, o.album.title);
+  }, true);
+  for (const kind of ["click", "dblclick"]) addEventListener(kind, (e) => { if (Date.now() - swallow < 600) e.stopPropagation(); }, true);
+
   const art = (id, cls = "art") => {
     const box = el("span", { class: cls });
     if (id) {
@@ -151,8 +164,7 @@ export function createBrowser({ main, crumbs, onSection = () => {} }) {
     if (!albums.length) return empty();
     main.append(el("div", { class: "grid" }, albums.map((a) => el("button", {
       class: "tile", title: `${a.title} — ${a.artist}`,
-      onclick: () => push(a.title, async () => albumView(a)),
-      ondblclick: async () => { const s = await api(`lib/songs?album=${encodeURIComponent(a.key)}`); play(s, 0, a.title); },
+      onclick: (e) => { opened = { album: a, at: Date.now(), x: e.clientX, y: e.clientY }; push(a.title, async () => albumView(a)); },
     }, art(a.artId, "art lg"), el("span", { class: "tile-title" }, a.title),
       el("span", { class: "tile-sub" }, [a.artist, a.year || null].filter(Boolean).join(" · "))))));
   }

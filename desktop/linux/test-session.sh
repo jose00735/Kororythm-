@@ -27,7 +27,7 @@ if [ -n "${AERO:-}" ]; then # the frame of KoroUITalgias' Windows 7
   cp -r "$seven/aurorae" "$H/.local/share/"; printf '[org.kde.kdecoration2]\nButtonsOnLeft=M\nButtonsOnRight=IAX\nBorderSize=Normal\nBorderSizeAuto=false\nlibrary=org.kde.kwin.aurorae.v2\ntheme=__aurorae__svg__KoroSeven\n' >> "$H/.config/kwinrc"
   printf '[KoroSeven]\nBorderSize=3\n' > "$H/.config/auroraerc"
 fi
-export HOME=$H XDG_RUNTIME_DIR=$t/run XDG_CONFIG_HOME=$H/.config XDG_DATA_HOME=$H/.local/share XDG_CACHE_HOME=$H/.cache XDG_STATE_HOME=$H/.local/state KORORYTHM_SILENT=1
+export HOME=$H XDG_RUNTIME_DIR=$t/run XDG_CONFIG_HOME=$H/.config XDG_CONFIG_DIRS=$H/.config/kdedefaults:/etc/xdg XDG_DATA_HOME=$H/.local/share XDG_CACHE_HOME=$H/.cache XDG_STATE_HOME=$H/.local/state KORORYTHM_SILENT=1
 export XDG_CURRENT_DESKTOP=KDE XDG_SESSION_TYPE=wayland KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 KDE_DEBUG=1 QT_NO_XDG_DESKTOP_PORTAL=1 GTK_USE_PORTAL=0 KWIN_SCREENSHOT_NO_PERMISSION_CHECKS=1 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1
 unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS QT_QPA_PLATFORM QT_SCALE_FACTOR; ulimit -c 0
 for s in org.freedesktop.portal.Desktop org.freedesktop.impl.portal.desktop.kde org.freedesktop.impl.portal.desktop.gtk org.freedesktop.impl.portal.desktop.kwallet; do printf '[D-BUS Service]\nName=%s\nExec=/bin/false\n' $s > "$XDG_DATA_HOME/dbus-1/services/$s.service"; done

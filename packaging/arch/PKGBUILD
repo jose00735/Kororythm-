@@ -1,6 +1,6 @@
 # Arch package for Kororythm. Build it with ../../make-arch-package.sh, from the last commit of this folder.
 pkgname=kororythm
-pkgver=2.6.0
+pkgver=2.6.2
 pkgrel=1
 pkgdesc='Music player with skins, docking windows, an equalizer and sync with the phone app'
 arch=(x86_64)

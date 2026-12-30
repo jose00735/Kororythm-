@@ -41,6 +41,19 @@ func dir(env, rest string) string {
 	return filepath.Join(home, rest)
 }
 
+// Glass describes the window frames' glass of KoroUITalgias' Windows 7 (1.4 and later),
+// for the rows of ours that carry it on; nil when the desktop does not look like that.
+func Glass() json.RawMessage {
+	if l, _ := Now(); l.Skin != "win7" {
+		return nil
+	}
+	b, err := os.ReadFile(filepath.Join(dir("XDG_DATA_HOME", ".local/share"), "aurorae/themes/KoroSeven/glass.json"))
+	if err != nil || !json.Valid(b) {
+		return nil
+	}
+	return b
+}
+
 // Now reads the look. ok is false while KoroUITalgias is in the middle of a change.
 func Now() (l Look, ok bool) {
 	if changing() {

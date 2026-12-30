@@ -181,7 +181,7 @@ export function resizeGrip() {
  */
 export function contextMenu(x, y, items) {
   document.querySelectorAll(".ctx").forEach((m) => m.remove());
-  const closeAll = () => { document.querySelectorAll(".ctx").forEach((m) => m.remove()); removeEventListener("pointerdown", close, true); };
+  const closeAll = () => { document.querySelectorAll(".ctx").forEach((m) => m.remove()); removeEventListener("pointerdown", close, true); removeEventListener("keydown", esc, true); };
   const build = (list, px, py, level, backX = px) => {
     const m = el("div", { class: "ctx", role: "menu", "data-level": level });
     let child = null;
@@ -212,8 +212,10 @@ export function contextMenu(x, y, items) {
     return m;
   };
   const close = (e) => { if (!e.target.closest(".ctx")) closeAll(); };
+  const esc = (e) => { if (e.key === "Escape" && !e.target.closest?.(".ctx:not([data-level='0'])")) { e.stopPropagation(); closeAll(); } };
   const root = build(items, x, y, 0);
   setTimeout(() => addEventListener("pointerdown", close, true));
+  addEventListener("keydown", esc, true);
   root.querySelector("button")?.focus();
 }
 

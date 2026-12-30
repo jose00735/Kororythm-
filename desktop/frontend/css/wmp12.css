@@ -226,6 +226,9 @@ body:has(.w-wmp12) .ctx-sep { background: #e0e0e0; margin: 3px 2px 3px 26px; }
     linear-gradient(180deg, #bcd3ec 0%, #a7c3e2 46%, #9cbbde 100%); background-size: 100% 100%, auto; }
 .glass .wm-tab, .glass .wm-meta, .glass .wm-time { text-shadow: 0 0 12px #fff, 0 0 8px #fff, 0 0 4px #fff, 0 0 2px #fff; }
 
+/* The glass of the desktop's own title bar (KoroUITalgias) goes on in the row below it */
+.glass.carried.w-wmp12 .wm-frame { background: var(--carried); background-color: transparent; background-size: var(--carried-size); background-repeat: no-repeat; }
+
 /* Now Playing: the transport floats over the picture on see-through glass and
    fades away when the mouse rests, the way Media Player 12's own did. */
 .w-wmp12.now .wm-client { position: relative; }

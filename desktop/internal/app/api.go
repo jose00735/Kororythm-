@@ -384,7 +384,8 @@ func (a *App) win(w http.ResponseWriter, r *http.Request) {
 	case "open":
 		a.Win.SetOpen(c.Name, true)
 	case "close":
-		if c.Name == "player" {
+		// The layout's own window is the player: closing it ends Kororythm. The others only go away.
+		if c.Name == winmgr.Main[a.Win.Layout()] {
 			if a.Hooks.Quit != nil {
 				go a.Hooks.Quit()
 			}

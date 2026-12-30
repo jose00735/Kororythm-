@@ -100,9 +100,22 @@ func (p *Player) changed() {
 	}
 }
 
+// follow points the queue at the song the engine went on to by itself. Caller holds mu.
+func (p *Player) follow(id string) {
+	if p.pending < 0 || p.pending >= len(p.q.Items) || p.q.Items[p.pending].ID != id {
+		return // what is pending comes after this song
+	}
+	if cur, ok := p.q.Current(); !ok || cur.ID != id {
+		p.q.Cur = p.pending
+	}
+	p.pending = -1
+}
+
 func (p *Player) nextForEngine() (string, string, bool) {
+	now := p.eng.Status().ID
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.follow(now) // the engine may ask before its "start" was read
 	for tries := 0; tries < len(p.q.Items); tries++ {
 		i, ok := p.q.PeekNext()
 		if !ok {
@@ -123,12 +136,7 @@ func (p *Player) events() {
 		switch ev.Kind {
 		case "start":
 			p.mu.Lock()
-			if cur, ok := p.q.Current(); !ok || cur.ID != ev.ID {
-				if p.pending >= 0 && p.pending < len(p.q.Items) && p.q.Items[p.pending].ID == ev.ID {
-					p.q.Cur = p.pending
-				}
-			}
-			p.pending = -1
+			p.follow(ev.ID)
 			p.message = ""
 			p.mu.Unlock()
 			// Count a play once the song has really been listened to for a bit.
@@ -165,7 +173,7 @@ func (p *Player) playIndexOp(i int) {
 		return
 	}
 	prev := p.q.Cur
-	p.q.Cur = i
+	p.q.Cur, p.pending = i, -1
 	id := p.q.Items[i].ID
 	p.mu.Unlock()
 	t, ok := p.lib.Get(id)
@@ -264,6 +272,7 @@ func (p *Player) Next() {
 	var id string
 	if ok {
 		id = p.q.Items[i].ID
+		p.q.Cur, p.pending = i, -1 // now, not when the engine says so: a quick second Next counts from here
 	}
 	p.mu.Unlock()
 	if !ok {

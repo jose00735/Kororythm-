@@ -79,6 +79,7 @@ type request struct {
 	Name    string  `json:"name"`
 	What    string  `json:"what"`
 	Scale   float64 `json:"scale"`
+	Max     bool    `json:"max"`
 	Screens []rect  `json:"screens"`
 	DX      int     `json:"dx"`
 	DY      int     `json:"dy"`
@@ -235,6 +236,7 @@ func main() {
 	sh.say("top", message{"on": core.Set.Get().AlwaysTop})
 
 	// The desktop's look first, so the windows do not change right after they show
+	core.DesktopGlass(look.Glass)
 	if l, ok := look.Now(); ok {
 		core.Desktop(l.Key(), l.Name)
 	}
@@ -274,6 +276,9 @@ func main() {
 			case "dragEnd":
 				core.Win.DragEnd()
 			case "moved":
+				if m.Name == "wmp12" {
+					core.Maximised(m.Max)
+				}
 				if core.Win.Moved(m.Name, m.win()) {
 					core.Win.Persist()
 				}
